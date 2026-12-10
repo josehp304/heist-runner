@@ -145,7 +145,7 @@ export interface Results {
 /* ---------- wire protocol ---------- */
 
 export type ClientMsg =
-  | { t: 'join'; name: string; color: string; deviceId: string }
+  | { t: 'join'; name: string; color: string; deviceId: string; spectate?: boolean }
   | { t: 'pos'; lat: number; lng: number; acc: number; ts: number }
   | { t: 'ready'; ready: boolean }
   | { t: 'settings'; settings: Partial<Settings> }

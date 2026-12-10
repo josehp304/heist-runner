@@ -55,6 +55,22 @@ export function Game({
     return () => clearTimeout(t);
   }, [shake]);
 
+  // keep the screen awake during a match; the lock drops when the tab hides, so re-request it
+  useEffect(() => {
+    type WL = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<WL> } };
+    let lock: WL | null = null;
+    const req = () => {
+      if (document.visibilityState === 'visible') nav.wakeLock?.request('screen').then((l) => (lock = l)).catch(() => {});
+    };
+    req();
+    document.addEventListener('visibilitychange', req);
+    return () => {
+      document.removeEventListener('visibilitychange', req);
+      void lock?.release().catch(() => {});
+    };
+  }, []);
+
   // tick the clock for countdowns
   useEffect(() => {
     const t = setInterval(() => force((x) => x + 1), 250);

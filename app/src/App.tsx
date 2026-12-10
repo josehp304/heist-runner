@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Home, Onboarding } from './screens/Home';
 import { Room } from './screens/Room';
+import { TV } from './screens/TV';
 import { loadProfile, type Profile } from './lib/profile';
 import { createRoom, roomExists } from './lib/net';
 import { sfx, unlockAudio } from './lib/fx';
@@ -9,6 +10,12 @@ import { sfx, unlockAudio } from './lib/fx';
 type View = { kind: 'home' } | { kind: 'room'; code: string; practice: boolean } | { kind: 'onboarding'; then?: string };
 
 export function App() {
+  const tvCode = new URLSearchParams(location.search).get('tv')?.toUpperCase();
+  if (tvCode) return <TV code={tvCode} />;
+  return <PhoneApp />;
+}
+
+function PhoneApp() {
   const [profile, setProfile] = useState<Profile>(() => loadProfile());
   const initialRoom = new URLSearchParams(location.search).get('room')?.toUpperCase() ?? null;
   const [view, setView] = useState<View>(() =>

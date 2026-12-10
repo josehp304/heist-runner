@@ -158,6 +158,16 @@ export class GameRoom extends DurableObject<Env> {
 
     if (msg.t === 'sync') return this.send(ws, { t: 'sync', clientTs: msg.clientTs, serverTs: now });
 
+    if (msg.t === 'join' && msg.spectate) {
+      // TV / projector view: not a player, gets the same safe view a Runner would (no Hunter position)
+      att.playerId = `tv-${crypto.randomUUID().slice(0, 8)}`;
+      ws.serializeAttachment(att);
+      this.send(ws, { t: 'welcome', you: att.playerId, code: this.code });
+      if (this.match.results) this.send(ws, { t: 'results', r: this.match.results });
+      this.send(ws, { t: 'snap', s: this.match.viewFor(att.playerId, now) });
+      return;
+    }
+
     if (msg.t === 'join') {
       const id = String(msg.deviceId || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 40);
       if (!id) return this.send(ws, { t: 'error', message: 'Bad device id' });
@@ -182,6 +192,7 @@ export class GameRoom extends DurableObject<Env> {
 
     const pid = att.playerId;
     if (!pid) return this.send(ws, { t: 'error', message: 'Join first' });
+    if (pid.startsWith('tv-')) return; // spectators are read-only
     let err: string | null = null;
 
     switch (msg.t) {

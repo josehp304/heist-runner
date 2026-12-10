@@ -149,6 +149,12 @@ export function Lobby({
           </div>
         )}
 
+        {isHost && !practice && (
+          <a className="btn ghost small" href={`/?tv=${code}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+            📺 Open TV view for a projector
+          </a>
+        )}
+
         <label className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
           <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} style={{ width: 22, height: 22, accentColor: '#8B5CF6' }} />
           <div style={{ flex: 1 }}>

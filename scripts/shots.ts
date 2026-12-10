@@ -92,6 +92,12 @@ async function main() {
   const code = (await host.textContent('.room-code'))!.trim();
   console.log('room', code);
 
+  const tvCtx = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 1 });
+  await tvCtx.addInitScript(() => localStorage.setItem('tr-muted', '1'));
+  const tv = await tvCtx.newPage();
+  tv.on('pageerror', (e) => logs.push(`[TV] PAGEERROR ${e.message}`));
+  await tv.goto(`${APP}/?tv=${code}`);
+
   const p2 = await phone(browser, 'Ben', '#10B981', true, 0.0004);
   const p3 = await phone(browser, 'Chi', '#8B5CF6', true, -0.0004);
   for (const p of [p2, p3]) await p.goto(`${APP}/?room=${code}`);
@@ -99,6 +105,7 @@ async function main() {
   await p2.getByRole('button', { name: /i'm ready/i }).click();
   await sleep(800);
   await shot(host, '03-lobby');
+  await shot(tv, '14-tv-lobby');
   await host.getByRole('button', { name: 'How to play' }).click();
   await sleep(900);
   await shot(host, '03b-how-to-play');
@@ -140,6 +147,7 @@ async function main() {
   await hunter.waitForSelector('.mk-ping', { timeout: 40000 });
   await sleep(800);
   await shot(hunter, '09-hunter-ping');
+  await shot(tv, '15-tv-live');
   await shot(runner, '08-runner-ping');
 
   // hunter opens the tag sheet
@@ -157,6 +165,8 @@ async function main() {
   await sleep(2500);
   await shot(host, '12-results');
   await shot(hunter, '13-results-hunter');
+  await sleep(1000);
+  await shot(tv, '16-tv-results');
 
   console.log('console errors:', logs.length ? logs.slice(0, 15) : 'none');
   await browser.close();

@@ -36,17 +36,19 @@ interface Props {
   onTap?: (p: LatLng) => void;
   follow: boolean;
   onUserPan?: () => void;
+  fitZone?: boolean;
 }
 
 const TREASURE_ICON: Record<string, string> = { bronze: '●', silver: '◆', gold: '👑', mystery: '?' };
 
-export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan }: Props) {
+export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const markers = useRef(new Map<string, { m: maplibregl.Marker; key: string }>());
-  const latest = useRef<Props>({ snap, myPos, myColor, onTap, follow, onUserPan });
-  latest.current = { snap, myPos, myColor, onTap, follow, onUserPan };
+  const latest = useRef<Props>({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone });
+  latest.current = { snap, myPos, myColor, onTap, follow, onUserPan, fitZone };
+  const lastFit = useRef('');
 
   useEffect(() => {
     if (!el.current) return;
@@ -64,7 +66,8 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan }: Prop
     let triedFallback = false;
     m.on('error', (e) => {
       // if the dark style is unavailable, fall back once
-      if (!ready.current && !triedFallback && String(e.error?.message ?? '').match(/style|404|fetch/i)) {
+      // only when the style document itself failed (a single tile error must not swap styles)
+      if (!ready.current && !triedFallback && !m.isStyleLoaded() && String(e.error?.message ?? '').includes('styles/dark')) {
         triedFallback = true;
         m.setStyle(STYLE_FALLBACK);
       }
@@ -261,6 +264,16 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan }: Prop
     }
     syncMarkers(want);
 
+    if (latest.current.fitZone && s?.zone) {
+      const key = `${Math.round(s.zone.radius / 10)}-${s.zone.center.lat.toFixed(4)}`;
+      if (key !== lastFit.current) {
+        lastFit.current = key;
+        const r = s.zone.radius;
+        const sw = offset(s.zone.center, -r, -r);
+        const ne = offset(s.zone.center, r, r);
+        m.fitBounds([ll(sw), ll(ne)], { padding: 48, duration: 900, pitch: 30 });
+      }
+    }
     if (latest.current.follow && me) {
       const c = m.getCenter();
       const dist = Math.hypot((c.lng - me.lng) * 111000 * Math.cos((me.lat * Math.PI) / 180), (c.lat - me.lat) * 111000);

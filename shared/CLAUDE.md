@@ -7,13 +7,13 @@ no network.** No build step: the app imports it through the `@shared` alias, the
 
 | File | Contents |
 |---|---|
-| `src/config.ts` | `RULES`: every tunable number (seconds at real speed, metres). `TreasureKind`, `PowerUp`, `POWER_UPS`, `kcalFromMeters` |
+| `src/config.ts` | `RULES`: every tunable number (seconds at real speed, metres). `TreasureKind`, `PowerUp`, `POWER_UPS` (Runner), `HUNTER_POWER_UPS`, `POWER_UP_INPUT` (which power-ups need a target or map points), `kcalFromMeters` |
 | `src/types.ts` | Shared types: `Settings`, `Snapshot` (what a phone receives), `MeView`, `GameEvent`, `Results`, and the wire protocol `ClientMsg` / `ServerMsg` |
 | `src/engine.ts` | `class Match`: the whole game (lobby, start, zone, treasure, Vaults, pings, tags, power-ups, bot Hunter, results, fog-of-war `viewFor`, `toJSON`/`fromJSON`) |
-| `src/geo.ts` | `distance` (haversine, m), `offset(p, dx, dy)` (metres east/north), `bearing`, `randomPointInCircle`, `moveToward`, `lerpPoint`, `mulberry32` (seeded RNG) |
+| `src/geo.ts` | `distance` (haversine, m), `offset(p, dx, dy)` (metres east/north), `bearing`, `randomPointInCircle`, `moveToward`, `lerpPoint`, `toLocal`, `distanceToSegment`, `sideOfLine`, `segmentsCross`, `mulberry32` (seeded RNG) |
 | `src/paths.ts` | Public-path rules: `isWalkableWay(props)` (OpenMapTiles transportation attributes), `pointsAlongLines` (sample every 12 m, ~8 m dedupe, cap 2500), `PATH_SEARCH_RADIUS_M` (480) |
 | `src/index.ts` | Re-exports everything |
-| `test/engine.test.ts` | 23 Vitest tests: geo; setup (player count, one Hunter, practice bot, series rotation, Vault spacing); zone stages; pings + public-treasure delay; runners never get the Hunter's exact position; Ghost; pickup + banking; GPS jump/accuracy rejection; tags (steal, shield, cooldown, range, leader bounty); camping reveal; outside-zone drain; full match results/awards; save/restore round-trip; fitness stats; public-path spawning and fallback; Vaults inside the final and second-to-last circles |
+| `test/engine.test.ts` | 40 Vitest tests: geo; setup (player count, one Hunter, practice bot, series rotation, Vault spacing); zone stages; pings + public-treasure delay; runners never get the Hunter's exact position; Ghost; pickup + banking; GPS jump/accuracy rejection; tags (steal, shield, cooldown, range, leader bounty); camping reveal; outside-zone drain; full match results/awards; save/restore round-trip; fitness stats; public-path spawning and fallback; Vaults inside the final and second-to-last circles; power-ups round 2 (barricade shape/limit/penalty/jitter/visibility, live Runners, Flare, Adrenaline, Spyglass, Jammer, Quick Bank, Hunter crate, Bait, Lockdown, Tracker, role checks) |
 
 ## Engine conventions (`engine.ts`)
 

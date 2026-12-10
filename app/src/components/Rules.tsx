@@ -1,13 +1,18 @@
 import { motion } from 'motion/react';
+import { HUNTER_POWER_UPS, POWER_UPS, RULES as R } from '@shared/config';
+import { POWER_INFO } from '../lib/powerups';
 
 const RULES: { icon: string; title: string; body: string }[] = [
   { icon: '🏃', title: 'Runners collect', body: 'Walk within ~15 m of a coin to grab it. Bronze 10 · Silver 25 · Gold 50. Mystery boxes hide power-ups.' },
   { icon: '🏦', title: 'Bank it', body: 'Loot in your bag is at risk. Stand in a green Vault for 3 s to bank it. Max 10 s inside, no tags there.' },
   { icon: '👹', title: 'The Hunter', body: 'One player hunts. You only see a red circle somewhere around them. A heartbeat means they are within 35 m.' },
-  { icon: '📡', title: 'Pings every 60 s', body: 'Every Runner’s position flashes for everyone. The leader wears a crown. Ghost and Decoy power-ups dodge a ping.' },
+  { icon: '👀', title: 'Runners see Runners', body: 'Every Runner sees every other Runner live, all game. The Hunter does not.' },
+  { icon: '📡', title: 'Pings every 60 s', body: 'The Hunter sees every Runner for 10 s. The leader wears a crown. Ghost and Decoy dodge a ping.' },
   { icon: '💎', title: 'Public treasure', body: 'Spawns with each ping, worth 100. Runners see it instantly, the Hunter 15 s later. Risky race!' },
   { icon: '🎯', title: 'Tagging', body: 'Hunter touches a Runner, then taps Tag. Steals half their bag (+25% on the leader). Tagged Runners get a 30 s shield.' },
   { icon: '⭕', title: 'Shrinking zone', body: 'The zone shrinks 3 times. Outside it you lose treasure and the Hunter sees you live.' },
+  { icon: '🎁', title: 'Power-ups', body: 'Mystery boxes give Runners a power-up (or points). The Hunter gets power-ups from red crates only they can see. Hold one at a time.' },
+  { icon: '🚧', title: 'Barricades', body: `A Runner can draw a ${R.barricadeMinM}–${R.barricadeMaxM} m line on the map. Anyone else who crosses it, Hunter included, loses ${R.barricadePenalty} points. Scores can go negative. Draw them across paths, never roads.` },
   { icon: '🔥', title: 'Frenzy', body: 'The final minute: double treasure, pings every 30 s. Most points wins — banked loot plus half your bag.' },
 ];
 
@@ -28,6 +33,21 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
                 <div className="sub" style={{ fontSize: 14, color: '#cbd5e1' }}>{r.body}</div>
               </div>
             </motion.div>
+          ))}
+          {[
+            { title: 'Runner power-ups', list: POWER_UPS },
+            { title: 'Hunter power-ups', list: HUNTER_POWER_UPS },
+          ].map((g) => (
+            <div key={g.title}>
+              <div style={{ fontWeight: 900, marginBottom: 6 }}>{g.title}</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {g.list.map((pu) => (
+                  <div key={pu} className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
+                    {POWER_INFO[pu].icon} <b style={{ color: '#fff' }}>{POWER_INFO[pu].name}</b>: {POWER_INFO[pu].desc}
+                  </div>
+                ))}
+              </div>
+            </div>
           ))}
           <div className="sub" style={{ fontSize: 13, color: '#fda4af' }}>Safety: parks and open spaces only, never roads. Tags are a light touch.</div>
         </div>

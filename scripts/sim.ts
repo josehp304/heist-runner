@@ -23,6 +23,8 @@ class Bot {
   pos: LatLng;
   errors: string[] = [];
   lastPingTarget: LatLng | null = null;
+  prevScores = new Map<string, number>();
+  prevPingAt = 0;
   constructor(public name: string, public id: string, start: LatLng) {
     this.pos = start;
   }
@@ -53,13 +55,46 @@ class Bot {
   }
   checkFog(s: Snapshot) {
     if (!s.me) return;
+    // a barricade penalty must not show in someone else's public score before the next ping
+    const pingAt = s.ping?.at ?? this.prevPingAt;
+    const pinged = pingAt !== this.prevPingAt;
+    for (const p of s.players) {
+      const prev = this.prevScores.get(p.id);
+      if (p.id !== s.me.id && prev != null && prev - p.score >= 1000 && !pinged && s.phase === 'playing')
+        violations.push(`${this.name} saw ${p.name}'s score drop by a barricade penalty between pings`);
+      this.prevScores.set(p.id, p.score);
+    }
+    this.prevPingAt = pingAt;
     if (s.me.role === 'runner') {
-      const revealed = s.feed.some((f) => /camping/.test(f.text));
+      const revealed = s.feed.some((f) => /camping/.test(f.text)) || s.me.spyglassUntil > s.now;
       if (s.huntersExact.length && !revealed) violations.push(`${this.name} (runner) saw exact hunter position`);
       if (s.outsideRunners.length) violations.push(`${this.name} (runner) got outsideRunners`);
-    } else if (s.publicTreasure && s.publicTreasure.pos && s.now < s.publicTreasure.revealAt) {
-      violations.push(`${this.name} (hunter) saw public treasure early`);
+      if (s.exposedRunners.length) violations.push(`${this.name} (runner) got exposedRunners`);
+      if (s.baits.length) violations.push(`${this.name} (runner) got the Hunter's bait list`);
+      if (s.hunterCrate) violations.push(`${this.name} (runner) saw the Hunter crate`);
+      if (s.treasures.some((t) => Object.keys(t).sort().join() !== 'id,kind,pos,value')) violations.push(`${this.name} (runner) got extra treasure fields`);
+    } else {
+      if (s.publicTreasure && s.publicTreasure.pos && s.now < s.publicTreasure.revealAt) violations.push(`${this.name} (hunter) saw public treasure early`);
+      if (s.runnersLive.length) violations.push(`${this.name} (hunter) got runnersLive`);
+      if (s.me.jammedUntil > s.now && s.nearbyRunners.some((r) => r.distance !== -1)) violations.push(`${this.name} (hunter) saw distances while jammed`);
     }
+  }
+  /** Use whatever power-up the bot holds, with a sensible target. */
+  usePowerUp(s: Snapshot) {
+    const pu = s.me!.powerUp!;
+    counts[`use:${pu}`] = (counts[`use:${pu}`] ?? 0) + 1;
+    const c = s.zone?.center ?? this.pos;
+    if (pu === 'barricade') this.send({ t: 'powerup', points: [offset(this.pos, -7, 15), offset(this.pos, 7, 15)] });
+    else if (pu === 'flare') this.send({ t: 'powerup', target: s.runnersLive[0]?.id });
+    else if (pu === 'bait') {
+      const coin = s.treasures.filter((t) => t.kind !== 'mystery').sort((a, b) => distance(a.pos, c) - distance(b.pos, c))[0];
+      if (coin) this.send({ t: 'powerup', points: [coin.pos] });
+    }
+    else if (pu === 'lockdown') this.send({ t: 'powerup', target: s.vaults.find((v) => v.open)?.id });
+    else if (pu === 'tracker') {
+      const near = s.nearbyRunners.find((r) => r.distance >= 0 && r.distance <= 40);
+      if (near) this.send({ t: 'powerup', target: near.id });
+    } else this.send({ t: 'powerup' });
   }
   step(dt: number) {
     const s = this.snap;
@@ -81,11 +116,11 @@ class Bot {
         const near = s.nearbyRunners[0];
         if (near && near.distance <= 20) this.send({ t: 'tag', target: near.id });
         if (s.me.scanReadyAt < s.now) this.send({ t: 'ability', ability: 'scan' });
-        const targets = [...s.outsideRunners.map((r) => r.pos), ...(s.ping?.positions.map((p) => p.pos) ?? [])];
+        const targets = [...s.exposedRunners.map((r) => r.pos), ...s.outsideRunners.map((r) => r.pos), ...(s.ping?.positions.map((p) => p.pos) ?? [])];
         if (targets.length) this.lastPingTarget = targets.sort((a, b) => distance(a, this.pos) - distance(b, this.pos))[0];
-        goal = this.lastPingTarget ?? s.zone?.center ?? null;
+        goal = (!s.me.powerUp && s.hunterCrate?.pos) || this.lastPingTarget || s.zone?.center || null;
       }
-      if (s.me.powerUp) this.send({ t: 'powerup' });
+      if (s.me.powerUp) this.usePowerUp(s);
     }
     if (goal && s.me.role === 'runner' && s.phase === 'headstart' && distance(goal, this.pos) < 5) return;
     if (goal) this.pos = moveToward(this.pos, goal, SPEED * dt);

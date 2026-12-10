@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { bearing, distance, type LatLng } from '@shared/geo';
+import { bearing, distance, distanceToSegment, type LatLng } from '@shared/geo';
+import { POWER_UP_INPUT, RULES } from '@shared/config';
 import type { ClientMsg, Snapshot } from '@shared/types';
+import { POWER_INFO, powerLabel } from '../lib/powerups';
 import { GameMap } from '../components/GameMap';
 import { Counter, fmtTime } from '../components/bits';
 import { haptic, isMuted, setMuted, sfx } from '../lib/fx';
@@ -12,7 +14,6 @@ export interface Toast {
   tone: 'gold' | 'red' | 'violet' | 'mint';
 }
 
-const POWER_LABEL: Record<string, string> = { ghost: '👻 Ghost', decoy: '🎭 Decoy', magnet: '🧲 Magnet', shield: '🛡️ Shield' };
 const spring = { type: 'spring' as const, stiffness: 520, damping: 30 };
 
 export function Game({
@@ -48,6 +49,11 @@ export function Game({
   const [muted, setMutedState] = useState(isMuted());
   const [revealSeen, setRevealSeen] = useState(false);
   const [shaking, setShaking] = useState(false);
+  /** a power-up that needs a pick from a list */
+  const [picker, setPicker] = useState<null | 'runner' | 'nearbyRunner' | 'vault'>(null);
+  /** a power-up placed on the map: barricade (2 taps) or bait (1 tap) */
+  const [placing, setPlacing] = useState<null | { kind: 'line' | 'point'; pts: LatLng[] }>(null);
+  const [trapSeen, setTrapSeen] = useState(0);
   useEffect(() => {
     if (!shake) return;
     setShaking(true);
@@ -89,6 +95,54 @@ export function Game({
   const scanCd = Math.max(0, (me?.scanReadyAt ?? 0) - now);
   const pt = snap.publicTreasure;
   const leaderboard = [...snap.players].sort((a, b) => b.score - a.score);
+  const secs = (until: number | undefined) => Math.ceil(((until ?? 0) - now) / 1000);
+  const jammed = isHunter && (me?.jammedUntil ?? 0) > now;
+  const exposed = !isHunter && (me?.exposedUntil ?? 0) > now;
+  const powerUp = me?.powerUp ?? null;
+
+  // nearest barricade that would cost me points (display helper; the server decides crossings)
+  const barWarn = (() => {
+    if (!myPos || snap.phase !== 'playing') return null;
+    let best: number | null = null;
+    for (const b of snap.barricades) {
+      if (b.ownerId === me?.id) continue;
+      const d = distanceToSegment(myPos, b.a, b.b);
+      if (d <= RULES.barricadeWarnM && (best == null || d < best)) best = d;
+    }
+    return best == null ? null : Math.round(best);
+  })();
+  const warned = barWarn != null;
+  useEffect(() => {
+    if (!warned) return;
+    sfx.zoneWarn();
+    haptic('double');
+  }, [warned]);
+
+  const activatePower = () => {
+    if (!powerUp) return;
+    sfx.tap();
+    const input = POWER_UP_INPUT[powerUp];
+    if (input === 'line' || input === 'point') setPlacing({ kind: input, pts: [] });
+    else if (input) setPicker(input);
+    else send({ t: 'powerup' });
+  };
+  const sendPower = (msg: { target?: string; points?: LatLng[] }) => {
+    send({ t: 'powerup', ...msg });
+    setPicker(null);
+    setPlacing(null);
+  };
+  const addPoint = (p: LatLng) => {
+    haptic('light');
+    setPlacing((pl) => (pl ? { ...pl, pts: pl.kind === 'point' || pl.pts.length >= 2 ? [p] : [...pl.pts, p] } : pl));
+  };
+  const placeReady = !!placing && placing.pts.length === (placing.kind === 'line' ? 2 : 1);
+  // drop stale UI if the power-up is gone (used, or the match moved on)
+  useEffect(() => {
+    if (!powerUp) {
+      setPicker(null);
+      setPlacing(null);
+    }
+  }, [powerUp]);
   const myRank = leaderboard.findIndex((p) => p.id === me?.id) + 1;
 
   // compass hints for runners: nearest treasure, and nearest open vault when carrying loot
@@ -109,7 +163,15 @@ export function Game({
 
   return (
     <div className={`game ${shaking ? 'shake' : ''}`}>
-      <GameMap snap={blind ? { ...snap, treasures: [], vaults: [], redCircles: [], ping: null, publicTreasure: null } : snap} myPos={myPos} myColor={myColor} onTap={simulate ? onTap : undefined} follow={follow} onUserPan={() => setFollow(false)} />
+      <GameMap
+        snap={blind ? { ...snap, treasures: [], vaults: [], redCircles: [], ping: null, publicTreasure: null, barricades: [], hunterCrate: null } : snap}
+        myPos={myPos}
+        myColor={myColor}
+        onTap={placing ? addPoint : simulate ? onTap : undefined}
+        follow={follow && !placing}
+        onUserPan={() => setFollow(false)}
+        draft={placing}
+      />
 
       <div className={`vignette ${me?.danger && !isHunter ? 'on' : ''}`} />
       {snap.frenzy && <div className="frenzy-glow" />}
@@ -155,6 +217,11 @@ export function Game({
         {me?.outside && <div className="toast red">⚠️ Outside the zone — losing treasure, Hunter can see you</div>}
         {frozen && <div className="toast red num">❄️ Frozen {Math.ceil(((me?.frozenUntil ?? 0) - now) / 1000)} s</div>}
         {(me?.vehicleUntil ?? 0) > now && <div className="toast red">🚗 Too fast — on foot only</div>}
+        {exposed && <div className="toast red num">{me?.exposedWhy === 'bait' ? '🪤' : '🔦'} The Hunter can see you · {secs(me?.exposedUntil)} s</div>}
+        {jammed && <div className="toast violet num">📵 Jammed · {secs(me?.jammedUntil)} s</div>}
+        {barWarn != null && !placing && (
+          <div className="toast red num">🚧 Barricade {barWarn} m away · crossing costs {RULES.barricadePenalty}</div>
+        )}
       </div>
 
       {/* event feed */}
@@ -197,7 +264,7 @@ export function Game({
             </div>
           </div>
         )}
-        {hint && (hint.treasure || hint.vault) && (
+        {hint && !placing && (hint.treasure || hint.vault) && (
           <div style={{ display: 'flex', gap: 8 }}>
             {hint.treasure && (
               <div className="glass compass">
@@ -213,6 +280,68 @@ export function Game({
             )}
           </div>
         )}
+        {(() => {
+          const chips: { k: string; text: string; cls?: string }[] = [];
+          if (!isHunter) {
+            if (shielded) chips.push({ k: 'sh', text: `🛡️ ${secs(me?.shieldUntil)}s`, cls: 'ready' });
+            if (me?.hiddenFromPing) chips.push({ k: 'gh', text: '👻 hidden' });
+            if (me?.decoyNext) chips.push({ k: 'de', text: '🎭 decoy set' });
+            if ((me?.magnetUntil ?? 0) > now) chips.push({ k: 'mg', text: `🧲 ${secs(me?.magnetUntil)}s`, cls: 'ready' });
+            if ((me?.adrenalineUntil ?? 0) > now) chips.push({ k: 'ad', text: `⚡ sprint ×2 · ${secs(me?.adrenalineUntil)}s`, cls: 'ready' });
+            if ((me?.spyglassUntil ?? 0) > now) chips.push({ k: 'sp', text: `🔭 ${secs(me?.spyglassUntil)}s`, cls: 'ready' });
+            if (me?.quickBank) chips.push({ k: 'qb', text: '🗝️ quick bank', cls: 'ready' });
+            if ((me?.trackedPings ?? 0) > 0) chips.push({ k: 'tr', text: `🎯 tracked · ${me?.trackedPings} pings` });
+          }
+          const mine = snap.barricades.find((b) => b.ownerId === me?.id);
+          if (mine) chips.push({ k: 'ba', text: `🚧 ${secs(mine.expiresAt)}s`, cls: 'host' });
+          const crate = isHunter && !powerUp && snap.hunterCrate && myPos ? snap.hunterCrate : null;
+          if (placing || (!chips.length && !crate && !(isHunter && powerUp))) return null;
+          return (
+            <div className="chip-row">
+              {chips.map((c) => (
+                <span key={c.k} className={`tag-chip ${c.cls ?? ''}`}>{c.text}</span>
+              ))}
+              {crate && myPos && (
+                <div className="glass compass" style={{ color: '#fda4af' }}>
+                  <span className="arrow" style={{ transform: `rotate(${bearing(myPos, crate.pos)}deg)` }}>↑</span>
+                  <span>📦 {Math.round(distance(myPos, crate.pos))} m</span>
+                </div>
+              )}
+              {isHunter && powerUp && (
+                <motion.button key={powerUp} className="btn small violet" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} disabled={headstart || !!placing} onClick={activatePower}>
+                  {powerLabel(powerUp)}
+                </motion.button>
+              )}
+            </div>
+          );
+        })()}
+        {placing && powerUp && (
+          <div className="glass place-bar">
+            <div style={{ fontWeight: 900 }}>{powerLabel(powerUp)}</div>
+            <div className="sub" style={{ margin: 0, fontSize: 14, color: '#cbd5e1' }}>
+              {placing.kind === 'line'
+                ? placing.pts.length < 2
+                  ? `Tap ${placing.pts.length ? 'the second' : 'two'} point${placing.pts.length ? '' : 's'} on the map to draw a ${RULES.barricadeMinM}–${RULES.barricadeMaxM} m line across a path. Never across a road.`
+                  : `Anyone else who crosses it loses ${RULES.barricadePenalty} points. Lasts ${RULES.barricadeS} s.`
+                : placing.pts.length
+                  ? 'The nearest coin to your tap becomes the trap. Runners will not notice a thing.'
+                  : 'Tap a coin on the map to rig it.'}
+            </div>
+            <div className="row">
+              <button className="btn small ghost" onClick={() => setPlacing(null)}>
+                Cancel
+              </button>
+              {placing.pts.length > 0 && (
+                <button className="btn small ghost" onClick={() => setPlacing({ ...placing, pts: [] })}>
+                  Redo
+                </button>
+              )}
+              <button className="btn small" disabled={!placeReady} onClick={() => sendPower({ points: placing.pts })}>
+                Place
+              </button>
+            </div>
+          </div>
+        )}
         <div className="dock glass" style={{ gap: isHunter ? 10 : 16 }}>
           {isHunter ? (
             <>
@@ -222,14 +351,14 @@ export function Game({
                 <span className="l">Rank #{myRank}</span>
               </div>
               <div style={{ flex: 1 }} />
-              <button className="btn small violet" style={{ padding: '0 12px' }} disabled={scanCd > 0 || headstart} onClick={() => send({ t: 'ability', ability: 'scan' })}>
-                📡 {scanCd > 0 ? fmtTime(scanCd) : 'Scan'}
+              <button className="btn small violet" style={{ padding: '0 12px' }} disabled={scanCd > 0 || headstart || jammed} onClick={() => send({ t: 'ability', ability: 'scan' })}>
+                {jammed ? '📵' : `📡 ${scanCd > 0 ? fmtTime(scanCd) : 'Scan'}`}
               </button>
               <button className="btn small ghost" style={{ padding: '0 12px' }} disabled={me?.silentUsed || headstart} onClick={() => send({ t: 'ability', ability: 'silent' })} title="Freeze your red circle for 30 s">
                 🤫
               </button>
               <button
-                className={`btn crimson ${snap.nearbyRunners.some((r) => r.distance <= 25) ? 'pulse' : ''}`}
+                className={`btn crimson ${snap.nearbyRunners.some((r) => r.distance >= 0 && r.distance <= RULES.tagRangeM) ? 'pulse' : ''}`}
                 disabled={headstart || frozen}
                 onClick={() => {
                   sfx.tap();
@@ -253,11 +382,9 @@ export function Game({
                 <span className="l">of {snap.players.length}</span>
               </div>
               <div style={{ flex: 1 }} />
-              {shielded && <span className="tag-chip ready">🛡️ {Math.ceil(((me?.shieldUntil ?? 0) - now) / 1000)}s</span>}
-              {me?.hiddenFromPing && <span className="tag-chip">👻 hidden</span>}
-              {me?.powerUp ? (
-                <motion.button className="btn small violet" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} disabled={headstart} onClick={() => send({ t: 'powerup' })}>
-                  {POWER_LABEL[me.powerUp]}
+              {powerUp ? (
+                <motion.button key={powerUp} className="btn small violet" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} disabled={headstart || !!placing} onClick={activatePower}>
+                  {powerLabel(powerUp)}
                 </motion.button>
               ) : (
                 <div className="slot" title="Open a mystery box to get a power-up">?</div>
@@ -287,7 +414,7 @@ export function Game({
                       setTagOpen(false);
                     }}
                   >
-                    {r.name} · {r.distance} m
+                    {r.name} · {r.distance >= 0 ? `${r.distance} m` : '? m'}
                   </button>
                 ))}
               </div>
@@ -296,6 +423,73 @@ export function Game({
               </button>
             </motion.div>
           </>
+        )}
+      </AnimatePresence>
+
+      {/* power-up target picker */}
+      <AnimatePresence>
+        {picker && powerUp && (
+          <>
+            <motion.div className="overlay" style={{ background: 'rgba(15,23,42,0.4)' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPicker(null)} />
+            <motion.div className="sheet glass" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
+              <div className="grab" />
+              <h3 style={{ fontSize: 22, marginBottom: 4 }}>{powerLabel(powerUp)}</h3>
+              <p className="sub" style={{ marginTop: 0 }}>{POWER_INFO[powerUp].desc}</p>
+              <div className="pick-list">
+                {picker === 'runner' &&
+                  snap.players
+                    .filter((p) => p.role === 'runner' && p.id !== me?.id)
+                    .map((p) => {
+                      const pos = snap.runnersLive.find((r) => r.id === p.id)?.pos;
+                      return (
+                        <button key={p.id} className="btn block violet" onClick={() => sendPower({ target: p.id })}>
+                          {p.name}
+                          {pos && myPos ? ` · ${Math.round(distance(myPos, pos))} m` : ''}
+                        </button>
+                      );
+                    })}
+                {picker === 'nearbyRunner' &&
+                  (snap.nearbyRunners.filter((r) => r.distance <= RULES.trackerRangeM).length === 0 ? (
+                    <div className="sub">No Runners within {RULES.trackerRangeM} m. Get closer.</div>
+                  ) : (
+                    snap.nearbyRunners.filter((r) => r.distance <= RULES.trackerRangeM).map((r) => (
+                      <button key={r.id} className="btn block violet" onClick={() => sendPower({ target: r.id })}>
+                        {r.name} · {r.distance >= 0 ? `${r.distance} m` : '? m'}
+                      </button>
+                    ))
+                  ))}
+                {picker === 'vault' &&
+                  snap.vaults.map((v, i) =>
+                    v.open ? (
+                      <button key={v.id} className="btn block violet" onClick={() => sendPower({ target: v.id })}>
+                        🏦 Vault {i + 1}
+                        {myPos ? ` · ${Math.round(distance(myPos, v.pos))} m` : ''}
+                      </button>
+                    ) : null,
+                  )}
+              </div>
+              <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => setPicker(null)}>
+                Cancel
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* you grabbed the Hunter's bait */}
+      <AnimatePresence>
+        {exposed && me?.exposedWhy === 'bait' && trapSeen !== me.exposedUntil && (
+          <motion.div className="trap-alert" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setTrapSeen(me.exposedUntil)}>
+            <motion.div className="trap-card" initial={{ scale: 0.6, rotate: -6 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 16 }}>
+              <div className="big">🪤</div>
+              <h2 className="title-l" style={{ margin: 0 }}>It was a trap!</h2>
+              <p style={{ fontFamily: 'var(--font-body)', lineHeight: 1.45, margin: 0 }}>That coin was fake. The Hunter can see where you are for the next {RULES.baitRevealS} seconds. Move!</p>
+              <div className="big-count num">{secs(me.exposedUntil)}</div>
+              <button className="btn block crimson" onClick={() => setTrapSeen(me.exposedUntil)}>
+                Run!
+              </button>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
 

@@ -19,6 +19,13 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
 | **Identity = random `deviceId` per browser profile** | Rejoin after reconnects/reloads without login; several browser windows = several players for testing | Accounts |
 | **Spawns only on public walkable paths** (added 2026-12-10 after field testing) | The user found treasure and Vaults on private property they could not enter | Random points in the circle (the original behaviour, now only a fallback) |
 | **Paths read from OpenFreeMap vector tiles**, not Overpass | Public Overpass servers were unreliable in testing (connect timeouts, HTTP 504, HTTP 200 with an HTML error page, 21 s for one answer). Tiles: 0.2–0.6 s from the same CDN the map already uses | Overpass API (tried first, removed), client-side extraction from rendered tiles (host's map may not have the area loaded) |
+| **Power-ups round 2** (added 2026-12-10 at the user's request): Barricade, Flare, Adrenaline, Spyglass, Jammer, Quick Bank for Runners; Bait, Lockdown, Tracker for the Hunter via Hunter-only crates; Runners see each other live | More strategy and sabotage, and the Hunter gets reasons to run (crates). Barricade penalty 1000 and "scores can go negative" were the user's call | Physical blocking (impossible in a GPS game), hidden barricades (unfair at −1000) |
+| **Barricade crossing uses hysteresis + intersection + 2-fix confirmation** | Phone GPS jitters 10–25 m; a naive "which side of the line" check would fine people standing still | Simple side flip test |
+| **Bait rigs an existing coin instead of dropping a new one** | A review found that a new coin always gives itself away: the coin count goes one over the usual number, it is the only new id with no pickup, and it can sit where real gold never spawns. Rigging changes nothing a Runner receives; rigged coins still count towards the usual number | A new fake gold coin at the tapped spot (built first, then replaced) |
+| **Barricade penalties reach the public score only at the next ping** | Scores are public; a −1000 drop at the moment of crossing pins the victim (even the Hunter) to a known 15 m line | Immediate public score |
+| **Lockdown lets the Hunter pick the Vault** | "Nearest Vault to the Hunter" would leak the Hunter's position | Nearest Vault |
+| **Barricade hits are told only to the victim and the owner, never the feed** | The feed goes to everyone; a hit pins the victim to a known line | Public feed line |
+| **Spyglass is a second exception to "Runners never get the Hunter's position"** | The user asked for all suggested power-ups; it is short (8 s), personal, and from a random box | No Spyglass |
 | **Tertiary roads count as walkable** | Many quiet streets in India are tagged tertiary; sidewalks are often not mapped separately | Paths-only (too sparse in many neighbourhoods) |
 
 ## History
@@ -41,6 +48,10 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
 
 ## Known issues and limits
 
+- **Barricades are only 10–15 m long**, so at the default map zoom the line is a few pixels; the app draws a
+  fixed-size striped bar turned to the line's direction on top of the true-scale line. A barricade owner learns
+  roughly where a Hunter is when the Hunter crashes into it (accepted: it is the reward for a good trap).
+- **The power-up odds and numbers are untested outdoors** (crate every 120 s, 60% power-up boxes, −1000).
 - **Hunter balance is unproven.** In bot matches the Hunter finishes mid-table (5th of 7, about 450 points)
   because bots collect much faster than people. If real matches show the Hunter rarely wins, raise
   `tagBonus` (30 → 60) or `tagStealFraction`. **Ask the user before changing balance.**

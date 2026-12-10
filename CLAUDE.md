@@ -37,7 +37,7 @@ by relative path (`../../shared/src/...`). `shared` has no build step.
 |---|---|
 | `npm install` | Install all workspaces |
 | `npm run dev` | Game server on :8787 (wrangler dev) + app on :5173 (vite) |
-| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 23 tests, all must pass |
+| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 40 tests, all must pass |
 | `npm run sim -- http://127.0.0.1:8787 4 0.25` | Bot match: N bot runners + bot hunter, timeScale 0.25. Prints results, asserts fog of war |
 | `npm run shots` | Headless Edge plays a full match with 3 phones + TV view, writes `screenshots/*.png` (needs `npm run dev`) |
 | `cd app && npx tsc -p tsconfig.app.json --noEmit` | App type check (the server has no tsconfig; use `npx wrangler deploy --dry-run --outdir <tmp>` in `server/` to check it bundles) |
@@ -49,8 +49,10 @@ by relative path (`../../shared/src/...`). `shared` has no build step.
    Pickups, banking, tags, scores and timers are all decided in `shared/src/engine.ts` on the server.
 2. **Fog of war is enforced on the server.** `Match.viewFor(playerId)` builds a per-role snapshot, and
    `GameRoom.shouldReceive` filters events. A Runner must never receive the Hunter's exact position
-   (except during a camping reveal). The Hunter must not get a public treasure's position before
-   `revealAt`, and must not get other Runners' `collected` events (they would leak positions).
+   (except during a camping reveal or that Runner's own Spyglass). The Hunter must not get a public treasure's position before
+   `revealAt`, and must not get other Runners' `collected` events (they would leak positions). Runners see each
+   other live (`runnersLive`); the Hunter and the TV view must not. Runners must not be able to tell the
+   Hunter's Bait from real gold.
    `scripts/sim.ts` checks this on every snapshot; run it after touching `viewFor` or event routing.
 3. **Every tunable number lives in `shared/src/config.ts` (`RULES`).** Never hard-code a rule value
    elsewhere. Times there are seconds at real speed; the engine scales them with `settings.timeScale`

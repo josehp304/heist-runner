@@ -5,6 +5,8 @@ import { GameSocket } from '../lib/net';
 import { LocationSource, getOnce, type Fix } from '../lib/location';
 import { haptic, sfx, startMusic, stopMusic } from '../lib/fx';
 import { applyMatch, type MatchReward, type Profile } from '../lib/profile';
+import { POWER_INFO, powerLabel } from '../lib/powerups';
+import { RULES } from '@shared/config';
 import { Lobby } from './Lobby';
 import { Game, type Toast } from './Game';
 import { Results } from './Results';
@@ -180,7 +182,64 @@ export function Room({
         break;
       case 'powerup':
         sfx.powerup();
-        toast(e.powerUp ? `🎁 Power-up: ${e.powerUp}` : `🎁 Mystery box: +${e.points}`, 'violet');
+        if (e.powerUp) toast(`🎁 ${powerLabel(e.powerUp)}: ${POWER_INFO[e.powerUp].desc}`, 'violet', 4200);
+        else toast(`🎁 Mystery box: +${e.points}`, 'violet');
+        break;
+      case 'barricade':
+        if (e.ownerId === meId) toast('🚧 Barricade up!', 'gold');
+        else {
+          sfx.zoneWarn();
+          toast(`🚧 ${name(e.ownerId)} put up a barricade — don't cross it`, 'red', 3000);
+        }
+        break;
+      case 'barricadeHit':
+        if (e.playerId === meId) {
+          sfx.tagged();
+          haptic('heavy');
+          setShake((x) => x + 1);
+          toast(`🚧 You crossed ${name(e.ownerId)}'s barricade! −${e.penalty}`, 'red', 4000);
+        } else if (e.ownerId === meId) {
+          sfx.tagMade();
+          haptic('success');
+          toast(`🚧 ${name(e.playerId)} crashed into your barricade! −${e.penalty}`, 'gold', 3500);
+        }
+        break;
+      case 'flared':
+        if (e.runnerId === meId) {
+          sfx.zoneWarn();
+          haptic('heavy');
+          toast(`🔦 ${name(e.byId)} flared you — the Hunter sees you for ${RULES.flareS} s!`, 'red', 4000);
+        } else if (e.byId === meId) toast(`🔦 ${name(e.runnerId)} is lit up for the Hunter`, 'gold');
+        else toast(`🔦 ${name(e.runnerId)} was flared — go get them!`, 'gold', 3000);
+        break;
+      case 'baited':
+        if (e.runnerId === meId) {
+          sfx.tagged();
+          haptic('heavy');
+          setShake((x) => x + 1);
+        } else {
+          sfx.tagMade();
+          haptic('success');
+          toast(`🪤 ${name(e.runnerId)} took the bait! Visible for ${RULES.baitRevealS} s`, 'gold', 3500);
+        }
+        break;
+      case 'jammed':
+        if (e.byId === meId) toast('📵 The Hunter is jammed!', 'gold');
+        else {
+          sfx.error();
+          toast(`📵 ${name(e.byId)} jammed your Scan!`, 'red', 3000);
+        }
+        break;
+      case 'lockdown': {
+        const i = (s?.vaults ?? []).findIndex((v) => v.id === e.vaultId);
+        toast(`🔒 Vault ${i + 1} is locked for ${RULES.lockdownS} s`, s?.me?.role === 'hunter' ? 'gold' : 'red', 3000);
+        break;
+      }
+      case 'tracked':
+        if (e.runnerId === meId) {
+          sfx.zoneWarn();
+          toast(`🎯 You are tracked: Ghost and Decoy fail for the next ${RULES.trackerPings} pings`, 'red', 4000);
+        } else toast(`🎯 Tracking ${name(e.runnerId)} for ${RULES.trackerPings} pings`, 'gold');
         break;
       case 'reveal':
         toast(`👹 ${name(e.hunterId)} camped a Vault — revealed for 10 s!`, 'red', 3500);

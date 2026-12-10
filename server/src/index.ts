@@ -237,7 +237,14 @@ export class GameRoom extends DurableObject<Env> {
         err = this.match.useAbility(pid, msg.ability === 'silent' ? 'silent' : 'scan', now);
         break;
       case 'powerup':
-        err = this.match.usePowerUp(pid, now);
+        err = this.match.usePowerUp(
+          pid,
+          {
+            target: typeof msg.target === 'string' ? msg.target.slice(0, 64) : undefined,
+            points: Array.isArray(msg.points) ? msg.points.slice(0, 2) : undefined,
+          },
+          now,
+        );
         break;
     }
     if (err) this.send(ws, { t: 'error', message: err });
@@ -321,6 +328,16 @@ export class GameRoom extends DurableObject<Env> {
       case 'collected':
         // runners' pickups reveal their position, so only the collector hears it
         return e.playerId === pid;
+      case 'barricadeHit':
+        // only the victim and the owner: telling others would reveal where the victim is
+        return e.playerId === pid || e.ownerId === pid;
+      case 'flared':
+        return e.runnerId === pid || e.byId === pid || role === 'hunter';
+      case 'baited':
+      case 'tracked':
+        return e.runnerId === pid || role === 'hunter';
+      case 'jammed':
+        return e.byId === pid || role === 'hunter';
       default:
         return true;
     }

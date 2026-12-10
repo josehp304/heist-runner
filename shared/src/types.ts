@@ -23,6 +23,8 @@ export interface Treasure {
 export interface Vault {
   id: string;
   pos: LatLng;
+  /** closed by a Hunter's Lockdown until then */
+  lockedUntil?: number;
 }
 
 export interface Zone {
@@ -67,6 +69,25 @@ export interface MeView {
   hiddenFromPing: boolean;
   decoyNext: boolean;
   pickupRadius: number;
+  adrenalineUntil: number;
+  spyglassUntil: number;
+  quickBank: boolean;
+  /** pings left in which a Hunter's Tracker shows this Runner */
+  trackedPings: number;
+  /** until when this Runner is shown live to the Hunter (Flare or Bait) */
+  exposedUntil: number;
+  exposedWhy: 'flare' | 'bait';
+  /** Hunter: Scan and tag-list distances are jammed until then */
+  jammedUntil: number;
+}
+
+/** A barricade line. Everyone sees it; crossing it costs RULES.barricadePenalty (its owner is immune). */
+export interface Barricade {
+  id: string;
+  ownerId: string;
+  a: LatLng;
+  b: LatLng;
+  expiresAt: number;
 }
 
 export interface PingView {
@@ -94,7 +115,16 @@ export interface Snapshot {
   ping: PingView | null;
   treasures: Treasure[];
   publicTreasure: { pos: LatLng | null; revealAt: number; expiresAt: number; id: string } | null;
-  vaults: (Vault & { open: boolean })[];
+  vaults: (Vault & { open: boolean; locked: boolean })[];
+  barricades: Barricade[];
+  /** Runner-only: every other Runner's live position */
+  runnersLive: { id: string; pos: LatLng }[];
+  /** Hunter-only: Runners exposed by a Flare or by grabbing Bait */
+  exposedRunners: { id: string; pos: LatLng; why: 'flare' | 'bait' }[];
+  /** Hunter-only: coins rigged with Bait (Runners see them as ordinary coins) */
+  baits: { id: string; kind: TreasureKind; pos: LatLng; expiresAt: number }[];
+  /** Hunter-only: the current Hunter crate */
+  hunterCrate: { id: string; pos: LatLng } | null;
   redCircles: { hunterId: string; center: LatLng; radius: number }[];
   huntersExact: { id: string; pos: LatLng }[]; // own pos for hunter, or camping reveal for runners
   outsideRunners: { id: string; pos: LatLng }[]; // hunter-only
@@ -120,6 +150,13 @@ export type GameEvent =
   | { type: 'powerup'; playerId: string; powerUp: PowerUp | null; points: number }
   | { type: 'heartbeat'; playerId: string; on: boolean }
   | { type: 'reveal'; hunterId: string }
+  | { type: 'barricade'; ownerId: string }
+  | { type: 'barricadeHit'; playerId: string; ownerId: string; penalty: number }
+  | { type: 'flared'; runnerId: string; byId: string }
+  | { type: 'baited'; runnerId: string }
+  | { type: 'jammed'; byId: string }
+  | { type: 'lockdown'; vaultId: string }
+  | { type: 'tracked'; runnerId: string }
   | { type: 'phase'; phase: Phase }
   | { type: 'error'; playerId: string; message: string };
 
@@ -154,7 +191,7 @@ export type ClientMsg =
   | { t: 'start' }
   | { t: 'tag'; target: string }
   | { t: 'ability'; ability: 'scan' | 'silent' }
-  | { t: 'powerup' }
+  | { t: 'powerup'; target?: string; points?: LatLng[] }
   | { t: 'rematch' }
   | { t: 'sync'; clientTs: number };
 

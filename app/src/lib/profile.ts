@@ -123,7 +123,7 @@ export interface MatchReward {
 export function applyMatch(row: ResultRow, extra: { publicGrabs: number; banked: number }): MatchReward {
   const before = loadProfile();
   const p: Profile = JSON.parse(JSON.stringify(before));
-  const xpGained = Math.round(row.score / 10) + Math.round(Math.min(row.distanceM, 5000) / 50) + 10;
+  const xpGained = Math.max(0, Math.round(row.score / 10)) + Math.round(Math.min(row.distanceM, 5000) / 50) + 10;
   p.xp += xpGained;
   p.matches++;
   p.totalM += row.distanceM;
@@ -138,7 +138,7 @@ export function applyMatch(row: ResultRow, extra: { publicGrabs: number; banked:
   for (const q of p.quests.items) {
     const wasDone = q.progress >= q.goal;
     if (q.id === 'walk') q.progress += row.distanceM;
-    if (q.id === 'bank') q.progress += extra.banked;
+    if (q.id === 'bank') q.progress += Math.max(0, extra.banked); // banked can be negative after a barricade
     if (q.id === 'public') q.progress += extra.publicGrabs;
     if (q.id === 'survive' && row.role === 'runner' && row.tagsTaken === 0) q.progress += 1;
     if (q.id === 'tags' && row.role === 'hunter') q.progress += row.tagsMade;

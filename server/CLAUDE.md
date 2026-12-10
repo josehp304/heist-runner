@@ -38,7 +38,11 @@ randomly and the lobby warns). Typical time is 0.2–0.6 s. Don't switch back to
 
 - Never send `match` internals directly; always `viewFor(pid)`.
 - `shouldReceive`: `collected`, `heartbeat`, `error` and `powerup` go only to their player; `publicTreasure`
-  only to the role in `forRole`. A new event type that reveals positions needs a rule here.
+  only to the role in `forRole`; `barricadeHit` only to the victim and the barricade's owner; `flared` to the
+  target, the flarer and Hunters; `baited` and `tracked` to that Runner and Hunters; `jammed` to the user and
+  Hunters. A new event type that reveals positions needs a rule here.
+- `powerup` messages carry an optional `target` (sliced to 64 chars) and `points` (first 2 kept); the engine
+  validates them.
 - Spectator ids start with `tv-` and every message from them after `join` is ignored.
 
 ## Run, check, deploy

@@ -1,4 +1,4 @@
-import { RULES, POWER_UPS, kcalFromMeters, type PowerUp, type TreasureKind } from './config';
+import { RULES, POWER_UPS, HUNTER_POWER_UPS, kcalFromMeters, type PowerUp, type TreasureKind } from './config';
 import {
   bearing,
   distance,
@@ -6,9 +6,13 @@ import {
   moveToward,
   offset,
   randomPointInCircle,
+  segmentsCross,
+  sideOfLine,
+  toLocal,
   type LatLng,
 } from './geo';
 import type {
+  Barricade,
   FeedItem,
   GameEvent,
   Phase,
@@ -61,6 +65,15 @@ interface Player {
   hiddenFromPing: boolean;
   decoyNext: boolean;
   powerUp: PowerUp | null;
+  adrenalineUntil: number;
+  spyglassUntil: number;
+  quickBank: boolean;
+  trackedPings: number;
+  exposedUntil: number;
+  exposedWhy: 'flare' | 'bait';
+  jammedUntil: number; // hunter
+  /** barricade penalties not yet shown in the public score (a sudden −1000 would reveal where they are) */
+  penaltyHidden: number;
 
   vaultId: string | null;
   vaultEnteredAt: number;
@@ -81,6 +94,25 @@ interface Player {
   botTarget: LatLng | null;
 }
 
+/** What a player sends with a power-up that needs a target or map points. */
+export interface PowerUpInput {
+  target?: string;
+  points?: LatLng[];
+}
+
+interface BarricadeState extends Barricade {
+  /** per player: the last side of the line they were clearly on, and a pending crossing */
+  sides: Record<string, { side: number; pos: LatLng; pend?: { side: number; crossed: boolean } }>;
+  /** players already penalised by this barricade */
+  hit: string[];
+}
+
+/** A real coin rigged by the Hunter: Runners still see it exactly as before (same id, kind, spot). */
+interface Bait extends Treasure {
+  ownerId: string;
+  expiresAt: number;
+}
+
 interface PublicTreasure {
   id: string;
   pos: LatLng;
@@ -88,6 +120,26 @@ interface PublicTreasure {
   revealAt: number;
   expiresAt: number;
   hunterNotified: boolean;
+}
+
+/**
+ * The barricade actually placed for a drawn line: the drawn direction is kept, a line longer than
+ * barricadeMaxM is trimmed from its first point, and a shorter one than barricadeMinM is stretched around
+ * its middle. Null if the two taps are (almost) the same point. The app uses it for the preview.
+ */
+export function shapeBarricade(a: LatLng, b: LatLng): [LatLng, LatLng] | null {
+  const v = toLocal(a, b);
+  const len = Math.hypot(v.x, v.y);
+  if (len < 2) return null;
+  const ux = v.x / len;
+  const uy = v.y / len;
+  if (len > RULES.barricadeMaxM) return [a, offset(a, ux * RULES.barricadeMaxM, uy * RULES.barricadeMaxM)];
+  if (len < RULES.barricadeMinM) {
+    const mid = offset(a, v.x / 2, v.y / 2);
+    const h = RULES.barricadeMinM / 2;
+    return [offset(mid, -ux * h, -uy * h), offset(mid, ux * h, uy * h)];
+  }
+  return [a, b];
 }
 
 const COLORS = ['#FFB800', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#84CC16', '#06B6D4', '#EAB308'];
@@ -112,6 +164,10 @@ export class Match {
   treasures: Treasure[] = [];
   vaults: Vault[] = [];
   publicTreasure: PublicTreasure | null = null;
+  barricades: BarricadeState[] = [];
+  baits: Bait[] = [];
+  hunterCrate: { id: string; pos: LatLng } | null = null;
+  nextCrateAt = 0;
 
   origin: LatLng | null = null;
   zoneStages: { startAt: number; endAt: number; from: Zone; to: Zone; warned: boolean; done: boolean }[] = [];
@@ -216,6 +272,14 @@ export class Match {
       hiddenFromPing: false,
       decoyNext: false,
       powerUp: null,
+      adrenalineUntil: 0,
+      spyglassUntil: 0,
+      quickBank: false,
+      trackedPings: 0,
+      exposedUntil: 0,
+      exposedWhy: 'flare',
+      jammedUntil: 0,
+      penaltyHidden: 0,
       vaultId: null,
       vaultEnteredAt: 0,
       vaultBlockedUntil: 0,
@@ -306,6 +370,10 @@ export class Match {
     this.endsAt = this.startsAt + this.s(RULES.matchS);
     this.nextPingAt = this.startsAt + this.s(RULES.pingEveryS);
     this.nextMysteryAt = this.startsAt + this.s(RULES.mysteryEveryS) / 2;
+    this.nextCrateAt = this.startsAt + this.s(RULES.hunterCrateFirstS);
+    this.barricades = [];
+    this.baits = [];
+    this.hunterCrate = null;
     this.frenzyAnnounced = false;
     this.lastPing = null;
     this.publicTreasure = null;
@@ -343,6 +411,7 @@ export class Match {
         // the bot starts at the arena edge so the player gets a fair head start
         const th = this.rng() * Math.PI * 2;
         h.pos = offset(this.origin, Math.cos(th) * R * 0.85, Math.sin(th) * R * 0.85);
+        h.acc = 5;
       }
       this.refreshRedCircle(h, now);
     }
@@ -372,6 +441,14 @@ export class Match {
       hiddenFromPing: false,
       decoyNext: false,
       powerUp: null,
+      adrenalineUntil: 0,
+      spyglassUntil: 0,
+      quickBank: false,
+      trackedPings: 0,
+      exposedUntil: 0,
+      exposedWhy: 'flare',
+      jammedUntil: 0,
+      penaltyHidden: 0,
       vaultId: null,
       vaultEnteredAt: 0,
       vaultBlockedUntil: 0,
@@ -455,7 +532,7 @@ export class Match {
   }
 
   private vaultOpen(v: Vault, now: number) {
-    return this.inZone(v.pos, now);
+    return this.inZone(v.pos, now) && !((v.lockedUntil ?? 0) > now);
   }
 
   /* ---------------- treasures ---------------- */
@@ -531,9 +608,10 @@ export class Match {
   }
 
   private refillTreasures(now: number) {
-    const regular = this.treasures.filter((t) => t.kind !== 'mystery');
+    // rigged coins still count: Runners see them as part of the usual number of coins
+    const regular = this.treasures.filter((t) => t.kind !== 'mystery').length + this.baits.length;
     const want = Math.max(RULES.minTreasures, this.runners.length * RULES.treasuresPerRunner);
-    for (let i = regular.length; i < want; i++) {
+    for (let i = regular; i < want; i++) {
       const kind = this.pickKind();
       this.treasures.push({
         id: this.id('t'),
@@ -586,8 +664,59 @@ export class Match {
         this.emit({ type: 'error', playerId: p.id, message: 'You left the start early — frozen for 15 s after the hunt begins' });
       }
     }
-    if (this.phase === 'playing' && p.role === 'runner') this.checkPickups(p, now);
+    if (this.phase === 'playing') {
+      this.checkBarricades(p, now);
+      if (p.role === 'runner') this.checkPickups(p, now);
+      else this.checkCrate(p, now);
+    }
     return true;
+  }
+
+  /**
+   * Barricade crossings. GPS jitters 10–25 m, so a crossing only counts when a player goes from clearly
+   * one side (≥ barricadeSideM from the line) to clearly the other, the move passes through the line
+   * itself, and two fixes in a row confirm the new side. The owner is immune; each barricade hits a
+   * player at most once.
+   */
+  private checkBarricades(p: Player, now: number) {
+    if (!p.pos || p.acc > RULES.barricadeMaxAccM) return;
+    for (const b of this.barricades) {
+      if (b.ownerId === p.id || b.expiresAt <= now || b.hit.includes(p.id)) continue;
+      const d = sideOfLine(p.pos, b.a, b.b);
+      if (Math.abs(d) < RULES.barricadeSideM) continue;
+      const side = Math.sign(d);
+      const st = b.sides[p.id];
+      if (!st || side === st.side) {
+        b.sides[p.id] = { side, pos: { ...p.pos } };
+        continue;
+      }
+      const crossedNow = segmentsCross(st.pos, p.pos, b.a, b.b);
+      if (st.pend?.side !== side) {
+        st.pend = { side, crossed: crossedNow };
+        continue;
+      }
+      const crossed = st.pend.crossed || crossedNow;
+      b.sides[p.id] = { side, pos: { ...p.pos } };
+      if (!crossed) continue; // walked around the end
+      const penalty = RULES.barricadePenalty;
+      if (p.role === 'hunter') p.hunterPoints -= penalty;
+      else p.banked -= penalty;
+      p.penaltyHidden += penalty; // the public score catches up at the next ping
+      b.hit.push(p.id);
+      this.emit({ type: 'barricadeHit', playerId: p.id, ownerId: b.ownerId, penalty });
+    }
+  }
+
+  /** The Hunter walks into their crate to get a Hunter power-up (only if their slot is empty). */
+  private checkCrate(p: Player, now: number) {
+    const c = this.hunterCrate;
+    if (!c || !p.pos || p.role !== 'hunter' || p.powerUp || p.vehicleUntil > now) return;
+    if (distance(p.pos, c.pos) > this.pickupRadius(p, now)) return;
+    const pu = HUNTER_POWER_UPS[Math.floor(this.rng() * HUNTER_POWER_UPS.length)];
+    p.powerUp = pu;
+    this.hunterCrate = null;
+    this.nextCrateAt = now + this.s(RULES.hunterCrateEveryS);
+    this.emit({ type: 'powerup', playerId: p.id, powerUp: pu, points: 0 });
   }
 
   pickupRadius(p: Player, now: number) {
@@ -598,13 +727,22 @@ export class Match {
   private checkPickups(p: Player, now: number) {
     if (!p.pos || p.vehicleUntil > now) return;
     const r = this.pickupRadius(p, now);
-    const mult = this.isFrenzy(now) ? 2 : 1;
+    const sprintBoost = p.adrenalineUntil > now && p.speed >= RULES.sprintSpeed ? 2 : 1;
+    const mult = (this.isFrenzy(now) ? 2 : 1) * sprintBoost;
+    // Bait looks like gold to Runners; grabbing it shows you live to the Hunter
+    for (const b of [...this.baits]) {
+      if (distance(p.pos, b.pos) > r) continue;
+      this.baits = this.baits.filter((x) => x.id !== b.id);
+      p.exposedUntil = now + this.s(RULES.baitRevealS);
+      p.exposedWhy = 'bait';
+      this.emit({ type: 'baited', runnerId: p.id });
+    }
     for (const t of [...this.treasures]) {
       if (distance(p.pos, t.pos) > r) continue;
       this.treasures = this.treasures.filter((x) => x.id !== t.id);
       if (t.kind === 'mystery') {
         const roll = this.rng();
-        if (roll < 0.5) {
+        if (roll >= RULES.mysteryPowerUpChance) {
           const pts = Math.round(this.rng() * 10) * 10;
           p.carried += pts * mult;
           this.emit({ type: 'powerup', playerId: p.id, powerUp: null, points: pts * mult });
@@ -671,6 +809,7 @@ export class Match {
     if (!h || h.role !== 'hunter') return 'Hunter only';
     if (this.phase !== 'playing') return 'The hunt has not started';
     if (ability === 'scan') {
+      if (h.jammedUntil > now) return 'Scan is jammed';
       if (h.scanReadyAt > now) return 'Scan is recharging';
       h.scanReadyAt = now + this.s(RULES.scanCooldownS);
       h.scanUntil = now + this.s(RULES.scanShowS);
@@ -682,10 +821,18 @@ export class Match {
     return null;
   }
 
-  usePowerUp(id: string, now = Date.now()): string | null {
+  usePowerUp(id: string, input: PowerUpInput = {}, now = Date.now()): string | null {
     const p = this.players.get(id);
     if (!p || !p.powerUp) return 'No power-up';
     if (this.phase !== 'playing') return 'The hunt has not started';
+    const hunterPu = (HUNTER_POWER_UPS as PowerUp[]).includes(p.powerUp);
+    if (hunterPu !== (p.role === 'hunter')) {
+      p.powerUp = null; // left over from a role swap
+      return 'That power-up is not for your role';
+    }
+    const validPoint = (q: unknown): q is LatLng =>
+      !!q && typeof q === 'object' && isFinite((q as LatLng).lat) && isFinite((q as LatLng).lng) &&
+      Math.abs((q as LatLng).lat) <= 90 && Math.abs((q as LatLng).lng) <= 180;
     switch (p.powerUp) {
       case 'ghost':
         p.hiddenFromPing = true;
@@ -699,6 +846,81 @@ export class Match {
       case 'shield':
         p.shieldUntil = now + this.s(RULES.shieldS);
         break;
+      case 'barricade': {
+        if (this.barricades.some((b) => b.ownerId === p.id && b.expiresAt > now)) return 'You already have a barricade up';
+        const [a0, b0] = input.points ?? [];
+        if (!validPoint(a0) || !validPoint(b0)) return 'Tap two points on the map';
+        const a = { lat: Number(a0.lat), lng: Number(a0.lng) };
+        const b1 = { lat: Number(b0.lat), lng: Number(b0.lng) };
+        if (!this.inZone(a, now) || !this.inZone(b1, now)) return 'Barricades must be inside the zone';
+        const shaped = shapeBarricade(a, b1);
+        if (!shaped) return 'Draw a longer line';
+        const [A, B] = shaped;
+        this.barricades.push({ id: this.id('b'), ownerId: p.id, a: A, b: B, expiresAt: now + this.s(RULES.barricadeS), sides: {}, hit: [] });
+        this.emit({ type: 'barricade', ownerId: p.id });
+        this.log(now, 'info', `🚧 ${p.name} put up a barricade`);
+        break;
+      }
+      case 'flare': {
+        const t = input.target ? this.players.get(String(input.target)) : undefined;
+        if (!t || t.role !== 'runner' || t.id === p.id) return 'Pick another Runner';
+        if (!t.pos) return `${t.name} has no location yet`;
+        t.exposedUntil = now + this.s(RULES.flareS);
+        t.exposedWhy = 'flare';
+        this.emit({ type: 'flared', runnerId: t.id, byId: p.id });
+        break;
+      }
+      case 'adrenaline':
+        p.adrenalineUntil = now + this.s(RULES.adrenalineS);
+        break;
+      case 'spyglass':
+        p.spyglassUntil = now + this.s(RULES.spyglassS);
+        break;
+      case 'jammer':
+        for (const h of this.hunters) {
+          h.jammedUntil = now + this.s(RULES.jammerS);
+          h.scanUntil = 0;
+        }
+        this.emit({ type: 'jammed', byId: p.id });
+        break;
+      case 'quickbank':
+        p.quickBank = true;
+        break;
+      case 'bait': {
+        // Rig an existing coin rather than adding one: nothing changes in what Runners receive
+        // (same id, kind, value, spot, and the same number of coins), so it cannot be spotted.
+        const q = input.points?.[0];
+        if (!validPoint(q)) return 'Tap a coin to rig it';
+        const tap = { lat: Number(q.lat), lng: Number(q.lng) };
+        let best: Treasure | null = null;
+        for (const t of this.treasures) {
+          if (t.kind === 'mystery' || distance(t.pos, tap) > RULES.baitPickM) continue;
+          if (!best || distance(t.pos, tap) < distance(best.pos, tap)) best = t;
+        }
+        if (!best) return 'Tap closer to a coin to rig it';
+        const rigged = best;
+        this.treasures = this.treasures.filter((t) => t.id !== rigged.id);
+        this.baits.push({ ...rigged, ownerId: p.id, expiresAt: now + this.s(RULES.baitLifeS) });
+        break;
+      }
+      case 'lockdown': {
+        const v = this.vaults.find((x) => x.id === input.target);
+        if (!v) return 'Pick a Vault';
+        if (!this.vaultOpen(v, now)) return 'That Vault is already closed';
+        if (this.vaults.filter((x) => this.vaultOpen(x, now)).length < 2) return 'You cannot close the last open Vault';
+        v.lockedUntil = now + this.s(RULES.lockdownS);
+        this.emit({ type: 'lockdown', vaultId: v.id });
+        this.log(now, 'info', `🔒 The Hunter locked a Vault for ${RULES.lockdownS} s`);
+        break;
+      }
+      case 'tracker': {
+        const t = input.target ? this.players.get(String(input.target)) : undefined;
+        if (!t || t.role !== 'runner') return 'Pick a Runner';
+        if (!p.pos || !t.pos || distance(p.pos, t.pos) > RULES.trackerRangeM) return `Get within ${RULES.trackerRangeM} m to track`;
+        t.trackedPings = RULES.trackerPings;
+        this.emit({ type: 'tracked', runnerId: t.id });
+        break;
+      }
     }
     p.powerUp = null;
     return null;
@@ -722,6 +944,8 @@ export class Match {
           if (sub) {
             h.role = 'runner';
             sub.role = 'hunter';
+            h.powerUp = null;
+            sub.powerUp = null;
             this.refreshRedCircle(sub, now);
             this.log(now, 'info', `${sub.name} is now the Hunter`);
           }
@@ -765,6 +989,26 @@ export class Match {
       this.treasures.push({ id: this.id('m'), kind: 'mystery', pos: this.spawnPoint(now), value: 0 });
     }
 
+    // hunter crates (only while a human hunts: the bot does not use power-ups)
+    if (!this.hunterCrate && now >= this.nextCrateAt && this.hunters.some((h) => !h.bot)) {
+      this.hunterCrate = { id: this.id('c'), pos: this.spawnPoint(now) };
+    }
+    if (this.hunterCrate && distance(this.hunterCrate.pos, zone.center) > zone.radius) this.hunterCrate.pos = this.spawnPoint(now);
+
+    // expire barricades and bait; bait outside the zone disappears
+    this.barricades = this.barricades.filter((b) => b.expiresAt > now);
+    if (this.baits.length) {
+      const keep: Bait[] = [];
+      let culled = false;
+      for (const b of this.baits) {
+        if (distance(b.pos, zone.center) > zone.radius) culled = true; // gone like any coin outside the zone
+        else if (b.expiresAt > now) keep.push(b);
+        else this.treasures.push({ id: b.id, kind: b.kind, pos: b.pos, value: b.value }); // a real coin again
+      }
+      this.baits = keep;
+      if (culled) this.refillTreasures(now);
+    }
+
     // frenzy
     if (!this.frenzyAnnounced && this.isFrenzy(now)) {
       this.frenzyAnnounced = true;
@@ -803,8 +1047,9 @@ export class Match {
           r.vaultEnteredAt = now;
         }
         const stay = now - r.vaultEnteredAt;
-        if (stay >= this.s(RULES.bankHoldS) && r.carried >= 1) {
+        if (stay >= this.bankHold(r) && r.carried >= 1) {
           const amt = Math.floor(r.carried);
+          r.quickBank = false;
           r.banked += amt;
           r.biggestBank = Math.max(r.biggestBank, amt);
           r.carried = 0;
@@ -850,6 +1095,10 @@ export class Match {
     }
   }
 
+  private bankHold(r: Player) {
+    return this.s(r.quickBank ? RULES.quickBankHoldS : RULES.bankHoldS);
+  }
+
   private refreshRedCircle(h: Player, now: number) {
     if (!h.pos) return;
     const off = randomPointInCircle(h.pos, RULES.redCircleRadiusM * 0.85, this.rng);
@@ -862,6 +1111,12 @@ export class Match {
     const positions: { id: string; pos: LatLng; leader: boolean }[] = [];
     for (const r of this.runners) {
       if (!r.pos) continue;
+      if (r.trackedPings > 0) {
+        // a Tracker beats Ghost and Decoy; their effects wait for a later ping
+        r.trackedPings--;
+        positions.push({ id: r.id, pos: r.pos, leader: r.id === leader });
+        continue;
+      }
       if (r.hiddenFromPing) {
         r.hiddenFromPing = false;
         continue;
@@ -876,6 +1131,7 @@ export class Match {
       positions.push({ id: r.id, pos, leader: r.id === leader });
     }
     this.lastPing = { at: now, positions };
+    for (const p of this.players.values()) p.penaltyHidden = 0; // scores catch up with barricade penalties
     const every = this.isFrenzy(now) ? RULES.pingEveryFrenzyS : RULES.pingEveryS;
     this.nextPingAt = now + this.s(every);
     this.emit({ type: 'ping', at: now });
@@ -904,6 +1160,8 @@ export class Match {
   private tickBot(h: Player, now: number, dt: number) {
     if (!h.pos) h.pos = this.origin ? { ...this.origin } : null;
     if (!h.pos) return;
+    // head for a Runner exposed by a Flare or Bait
+    for (const r of this.runners) if (r.pos && r.exposedUntil > now) h.botTarget = r.pos;
     // chase any runner it can "see"
     let target: Player | null = null;
     for (const r of this.runners) {
@@ -919,6 +1177,7 @@ export class Match {
     h.pos = moveToward(h.pos, goal, RULES.botHunterSpeed * dt);
     h.distanceM += distance(before, h.pos);
     h.lastFixAt = now;
+    this.checkBarricades(h, now);
     if (target && target.pos && distance(h.pos, target.pos) <= RULES.botTagM) this.tag(h.id, target.id, now);
   }
 
@@ -967,7 +1226,8 @@ export class Match {
         name: p.name,
         color: p.color,
         role: p.role,
-        score: p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked),
+        // barricade penalties stay out of the public score until the next ping (see penaltyHidden)
+        score: Math.round((p.role === 'hunter' ? p.hunterPoints : p.banked) + (this.phase === 'ended' ? 0 : (p.penaltyHidden ?? 0))), // ?? 0: matches saved before this field existed
         connected: p.connected || p.bot,
         bot: p.bot || undefined,
         isHost: p.id === this.hostId,
@@ -984,8 +1244,9 @@ export class Match {
     const active = this.phase === 'playing' || this.phase === 'headstart';
     const showPing = this.lastPing && now - this.lastPing.at < this.s(RULES.pingVisibleS) + 2000;
 
+    const jammed = !!p && isHunter && p.jammedUntil > now;
     let scanBearing: number | null = null;
-    if (p && isHunter && p.scanUntil > now && p.pos) {
+    if (p && isHunter && !jammed && p.scanUntil > now && p.pos) {
       let best: Player | null = null;
       for (const r of this.runners) if (r.pos && (!best || distance(p.pos, r.pos) < distance(p.pos, best.pos!))) best = r;
       if (best?.pos) scanBearing = bearing(p.pos, best.pos);
@@ -1002,7 +1263,20 @@ export class Match {
       : null;
 
     let bankProgress = 0;
-    if (p?.vaultId && p.role === 'runner') bankProgress = Math.min(1, (now - p.vaultEnteredAt) / this.s(RULES.bankHoldS));
+    if (p?.vaultId && p.role === 'runner') bankProgress = Math.min(1, (now - p.vaultEnteredAt) / this.bankHold(p));
+    const isRunner = p?.role === 'runner';
+
+    // Runners see bait as ordinary gold, ordered by id like everything else, so it cannot be singled out.
+    // The Hunter sees only real treasure here and their bait in `baits`.
+    const seq = (x: { id: string }) => Number(x.id.slice(1)) || 0;
+    const treasures =
+      active && this.phase === 'playing'
+        ? isHunter
+          ? this.treasures
+          : [...this.treasures, ...this.baits.map((b) => ({ id: b.id, kind: b.kind, pos: b.pos, value: b.value }))].sort(
+              (a, b) => seq(a) - seq(b),
+            )
+        : [];
 
     return {
       now,
@@ -1041,6 +1315,13 @@ export class Match {
             hiddenFromPing: p.hiddenFromPing,
             decoyNext: p.decoyNext,
             pickupRadius: this.pickupRadius(p, now),
+            adrenalineUntil: p.adrenalineUntil,
+            spyglassUntil: p.spyglassUntil,
+            quickBank: p.quickBank,
+            trackedPings: p.trackedPings,
+            exposedUntil: p.exposedUntil,
+            exposedWhy: p.exposedWhy,
+            jammedUntil: p.jammedUntil,
           }
         : null,
       players: this.publicPlayers(now),
@@ -1048,9 +1329,15 @@ export class Match {
       nextZone: active ? this.nextZone(now) : null,
       nextPingAt: this.nextPingAt,
       ping: active && showPing ? this.lastPing : null,
-      treasures: active && this.phase === 'playing' ? this.treasures : [],
+      treasures,
       publicTreasure: active ? publicTreasure : null,
-      vaults: active ? this.vaults.map((v) => ({ ...v, open: this.vaultOpen(v, now) })) : [],
+      vaults: active ? this.vaults.map((v) => ({ ...v, open: this.vaultOpen(v, now), locked: (v.lockedUntil ?? 0) > now })) : [],
+      barricades: active ? this.barricades.filter((b) => b.expiresAt > now).map(({ id, ownerId, a, b, expiresAt }) => ({ id, ownerId, a, b, expiresAt })) : [],
+      runnersLive: active && isRunner ? this.runners.filter((r) => r.id !== id && r.pos).map((r) => ({ id: r.id, pos: r.pos! })) : [],
+      exposedRunners:
+        active && isHunter ? this.runners.filter((r) => r.pos && r.exposedUntil > now).map((r) => ({ id: r.id, pos: r.pos!, why: r.exposedWhy })) : [],
+      baits: active && isHunter ? this.baits.map((b) => ({ id: b.id, kind: b.kind, pos: b.pos, expiresAt: b.expiresAt })) : [],
+      hunterCrate: active && isHunter && this.hunterCrate ? { ...this.hunterCrate } : null,
       redCircles: active
         ? this.hunters
             .filter((h) => h.redCircle && (h.id !== id || isHunter))
@@ -1058,7 +1345,7 @@ export class Match {
         : [],
       huntersExact: active
         ? this.hunters
-            .filter((h) => h.pos && (h.id === id || (isHunter && h.id !== id) || h.revealUntil > now))
+            .filter((h) => h.pos && (h.id === id || (isHunter && h.id !== id) || h.revealUntil > now || (isRunner && p!.spyglassUntil > now)))
             .map((h) => ({ id: h.id, pos: h.pos! }))
         : [],
       outsideRunners:
@@ -1069,6 +1356,9 @@ export class Match {
               .filter((r) => r.pos && distance(r.pos, p.pos!) <= RULES.tagRangeM * 2)
               .map((r) => ({ id: r.id, name: r.name, distance: Math.round(distance(r.pos!, p.pos!)) }))
               .sort((a, b) => a.distance - b.distance)
+              // jammed: names only (distance -1), alphabetical so the order gives nothing away
+              .map((r) => (jammed ? { ...r, distance: -1 } : r))
+              .sort((a, b) => (jammed ? a.name.localeCompare(b.name) : 0))
           : [],
       feed: this.feed.slice(-6),
     };
@@ -1087,6 +1377,10 @@ export class Match {
       treasures: this.treasures,
       vaults: this.vaults,
       publicTreasure: this.publicTreasure,
+      barricades: this.barricades,
+      baits: this.baits,
+      hunterCrate: this.hunterCrate,
+      nextCrateAt: this.nextCrateAt,
       origin: this.origin,
       zoneStages: this.zoneStages,
       baseZone: this.baseZone,

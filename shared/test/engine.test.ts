@@ -121,7 +121,7 @@ describe('pings and public treasure', () => {
     g.advance(RULES.headStartS * 1000 + 400);
     const r = g.m.runners[0];
     r.powerUp = 'ghost';
-    expect(g.m.usePowerUp(r.id, g.now)).toBeNull();
+    expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
     g.advance(RULES.pingEveryS * 1000);
     expect(g.m.lastPing!.positions.find((p) => p.id === r.id)).toBeUndefined();
   });
@@ -299,5 +299,268 @@ describe('vaults survive the shrinking zone', () => {
         expect(distance(m.vaults[1].pos, mid.center)).toBeLessThanOrEqual(mid.radius);
       }
     }
+  });
+});
+
+describe('power-ups (round 2)', () => {
+  function live(players = 3) {
+    const g = setup(players);
+    g.advance(RULES.headStartS * 1000 + 400);
+    const h = g.m.hunters[0];
+    const [r, r2] = g.m.runners;
+    return { g, h, r, r2 };
+  }
+  /** Walk a human player in 3 m steps, one fix per second (well under every speed limit). */
+  function walk(g: ReturnType<typeof setup>, id: string, from: LatLng, to: LatLng, acc = 5) {
+    const d = distance(from, to);
+    const steps = Math.max(1, Math.ceil(d / 3));
+    for (let i = 0; i <= steps; i++) {
+      g.advance(1000, 1000);
+      g.m.onPosition(id, { lat: from.lat + ((to.lat - from.lat) * i) / steps, lng: from.lng + ((to.lng - from.lng) * i) / steps }, acc, g.now);
+    }
+  }
+
+  describe('barricade', () => {
+    function placed() {
+      const t = live();
+      const c = offset(HOME, 0, 60); // line runs east-west through c
+      t.r.powerUp = 'barricade';
+      expect(t.g.m.usePowerUp(t.r.id, { points: [offset(c, -40, 0), offset(c, 40, 0)] }, t.g.now)).toBeNull();
+      return { ...t, c, b: t.g.m.barricades[0] };
+    }
+
+    it('trims a long line to 15 m and stretches a short one to 10 m', () => {
+      const { b, g, r2 } = placed();
+      expect(distance(b.a, b.b)).toBeCloseTo(RULES.barricadeMaxM, 0);
+      r2.powerUp = 'barricade';
+      expect(g.m.usePowerUp(r2.id, { points: [offset(HOME, 0, -60), offset(HOME, 2, -60)] }, g.now)).toBeNull();
+      expect(distance(g.m.barricades[1].a, g.m.barricades[1].b)).toBeCloseTo(RULES.barricadeMinM, 0);
+    });
+
+    it('allows one active barricade per player and only inside the zone', () => {
+      const { g, r } = placed();
+      r.powerUp = 'barricade';
+      expect(g.m.usePowerUp(r.id, { points: [offset(HOME, 0, -60), offset(HOME, 10, -60)] }, g.now)).toMatch(/already/);
+      expect(r.powerUp).toBe('barricade'); // kept for later
+      g.advance(RULES.barricadeS * 1000 + 400);
+      expect(g.m.usePowerUp(r.id, { points: [offset(HOME, 0, 5000), offset(HOME, 10, 5000)] }, g.now)).toMatch(/inside the zone/);
+      expect(g.m.usePowerUp(r.id, { points: [offset(HOME, 0, -60), offset(HOME, 10, -60)] }, g.now)).toBeNull();
+    });
+
+    it('costs a runner 1000 points (going negative) for crossing, but not its owner', () => {
+      const { g, r, r2, b, c } = placed();
+      const mid = offset(b.a, (distance(b.a, b.b) / 2) * 1, 0);
+      walk(g, r2.id, offset(mid, 0, -25), offset(mid, 0, 25));
+      expect(r2.banked).toBe(-RULES.barricadePenalty);
+      walk(g, r2.id, offset(mid, 0, 25), offset(mid, 0, -25));
+      expect(r2.banked).toBe(-RULES.barricadePenalty); // once per barricade
+      walk(g, r.id, offset(c, 0, -25), offset(c, 0, 25));
+      expect(r.banked).toBe(0);
+    });
+
+    it('keeps the penalty out of the public score until the next ping', () => {
+      const { g, h, r2, b } = placed();
+      const mid = offset(b.a, distance(b.a, b.b) / 2, 0);
+      walk(g, r2.id, offset(mid, 0, -25), offset(mid, 0, 25));
+      expect(r2.banked).toBe(-RULES.barricadePenalty);
+      expect(g.m.viewFor(r2.id, g.now).me!.banked).toBe(-RULES.barricadePenalty); // the victim sees it
+      expect(g.m.viewFor(h.id, g.now).players.find((p) => p.id === r2.id)!.score).toBe(0); // others do not yet
+      g.advance(RULES.pingEveryS * 1000);
+      expect(g.m.viewFor(h.id, g.now).players.find((p) => p.id === r2.id)!.score).toBe(-RULES.barricadePenalty);
+    });
+
+    it('costs the Hunter 1000 points too', () => {
+      const { g, h, b } = placed();
+      const mid = offset(b.a, distance(b.a, b.b) / 2, 0);
+      walk(g, h.id, offset(mid, 0, 25), offset(mid, 0, -25));
+      expect(h.hunterPoints).toBe(-RULES.barricadePenalty);
+    });
+
+    it('ignores walking around the end, single GPS spikes and poor accuracy', () => {
+      const { g, r2, b } = placed();
+      // around the east end
+      const east = offset(b.b, 20, 0);
+      walk(g, r2.id, offset(east, 0, -25), offset(east, 0, 25));
+      expect(r2.banked).toBe(0);
+      // a single fix jumps across and straight back
+      const mid = offset(b.a, distance(b.a, b.b) / 2, 0);
+      walk(g, r2.id, offset(east, 0, 25), offset(mid, 0, 12));
+      g.advance(1000, 1000);
+      g.m.onPosition(r2.id, offset(mid, 0, -12), 5, g.now);
+      g.advance(1000, 1000);
+      g.m.onPosition(r2.id, offset(mid, 0, 12), 5, g.now);
+      expect(r2.banked).toBe(0);
+      // a real crossing with bad accuracy does not count
+      walk(g, r2.id, offset(mid, 0, 12), offset(mid, 0, -25), 30);
+      expect(r2.banked).toBe(0);
+    });
+
+    it('is visible to everyone and survives a save/restore', () => {
+      const { g, h, r2 } = placed();
+      expect(g.m.viewFor(h.id, g.now).barricades).toHaveLength(1);
+      expect(g.m.viewFor(r2.id, g.now).barricades).toHaveLength(1);
+      expect(g.m.viewFor('tv-x', g.now).barricades).toHaveLength(1);
+      const copy = Match.fromJSON(JSON.parse(JSON.stringify(g.m.toJSON())));
+      expect(copy.barricades).toHaveLength(1);
+      g.advance(RULES.barricadeS * 1000 + 400);
+      expect(g.m.viewFor(h.id, g.now).barricades).toHaveLength(0);
+    });
+  });
+
+  it('shows every Runner to every other Runner live, but not to the Hunter or the TV', () => {
+    const { g, h, r, r2 } = live();
+    const v = g.m.viewFor(r.id, g.now);
+    expect(v.runnersLive.map((x) => x.id)).toEqual([r2.id]);
+    expect(g.m.viewFor(h.id, g.now).runnersLive).toHaveLength(0);
+    expect(g.m.viewFor('tv-x', g.now).runnersLive).toHaveLength(0);
+  });
+
+  it('flare shows a rival Runner live to the Hunter only, for 12 s', () => {
+    const { g, h, r, r2 } = live();
+    r.powerUp = 'flare';
+    expect(g.m.usePowerUp(r.id, { target: r.id }, g.now)).toMatch(/another Runner/);
+    expect(g.m.usePowerUp(r.id, { target: r2.id }, g.now)).toBeNull();
+    expect(g.m.viewFor(h.id, g.now).exposedRunners).toEqual([{ id: r2.id, pos: r2.pos, why: 'flare' }]);
+    expect(g.m.viewFor(r.id, g.now).exposedRunners).toHaveLength(0);
+    expect(g.m.drainEvents().some((e) => e.type === 'flared' && e.runnerId === r2.id && e.byId === r.id)).toBe(true);
+    g.advance(RULES.flareS * 1000 + 400);
+    expect(g.m.viewFor(h.id, g.now).exposedRunners).toHaveLength(0);
+  });
+
+  it('adrenaline doubles pickups made while sprinting', () => {
+    const { g, r } = live();
+    r.powerUp = 'adrenaline';
+    expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
+    const t = g.m.treasures.find((x) => x.kind !== 'mystery')!;
+    const start = offset(t.pos, -40, 0);
+    g.m.onPosition(r.id, start, 5, g.now);
+    // 5 m/s toward the coin
+    for (let i = 1; i <= 8; i++) {
+      g.advance(1000, 1000);
+      g.m.onPosition(r.id, offset(start, i * 5, 0), 5, g.now);
+    }
+    expect(r.carried).toBeGreaterThanOrEqual(t.value * 2);
+  });
+
+  it('spyglass shows the Hunter to that Runner only, for 8 s', () => {
+    const { g, h, r, r2 } = live();
+    r.powerUp = 'spyglass';
+    expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
+    expect(g.m.viewFor(r.id, g.now).huntersExact.map((x) => x.id)).toEqual([h.id]);
+    expect(g.m.viewFor(r2.id, g.now).huntersExact).toHaveLength(0);
+    g.advance(RULES.spyglassS * 1000 + 400);
+    expect(g.m.viewFor(r.id, g.now).huntersExact).toHaveLength(0);
+  });
+
+  it('jammer blocks Scan and hides tag-list distances for 20 s', () => {
+    const { g, h, r } = live();
+    h.pos = { ...g.m.zoneAt(g.now)!.center };
+    r.pos = offset(h.pos, 10, 0);
+    r.powerUp = 'jammer';
+    expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
+    expect(g.m.useAbility(h.id, 'scan', g.now)).toMatch(/jammed/);
+    const near = g.m.viewFor(h.id, g.now).nearbyRunners;
+    expect(near.length).toBeGreaterThan(0);
+    expect(near.every((x) => x.distance === -1)).toBe(true);
+    g.advance(RULES.jammerS * 1000 + 400);
+    expect(g.m.useAbility(h.id, 'scan', g.now)).toBeNull();
+  });
+
+  it('quick bank banks in 1 s', () => {
+    const { g, r } = live();
+    r.powerUp = 'quickbank';
+    expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
+    const v = g.m.vaults.find((x) => g.m.viewFor(r.id, g.now).vaults.find((y) => y.id === x.id)?.open)!;
+    r.carried = 40;
+    r.pos = { ...v.pos };
+    g.advance(RULES.quickBankHoldS * 1000 + 400);
+    expect(r.banked).toBe(40);
+    expect(r.quickBank).toBe(false);
+  });
+
+  describe('Hunter crate', () => {
+    it('spawns for the Hunter only and gives a Hunter power-up', () => {
+      const { g, h, r } = live();
+      g.advance(RULES.hunterCrateFirstS * 1000);
+      const crate = g.m.viewFor(h.id, g.now).hunterCrate;
+      expect(crate).not.toBeNull();
+      expect(g.m.viewFor(r.id, g.now).hunterCrate).toBeNull();
+      walk(g, h.id, offset(crate!.pos, -20, 0), crate!.pos);
+      expect(['bait', 'lockdown', 'tracker']).toContain(h.powerUp);
+      expect(g.m.hunterCrate).toBeNull();
+    });
+
+    it('bait rigs a real coin without changing anything a Runner receives, and exposes the grabber', () => {
+      const { g, h, r } = live();
+      const before = g.m.viewFor(r.id, g.now).treasures;
+      const coin = g.m.treasures.find((t) => t.kind !== 'mystery')!;
+      h.powerUp = 'bait';
+      expect(g.m.usePowerUp(h.id, { points: [offset(HOME, 9000, 0)] }, g.now)).toMatch(/closer/);
+      expect(g.m.usePowerUp(h.id, { points: [offset(coin.pos, 10, 0)] }, g.now)).toBeNull();
+      // Runners get exactly the same treasure list as before (ids, kinds, values, positions, count)
+      expect(g.m.viewFor(r.id, g.now).treasures).toEqual(before);
+      g.advance(1000);
+      expect(g.m.viewFor(r.id, g.now).treasures.length).toBe(before.length);
+      const hv = g.m.viewFor(h.id, g.now);
+      expect(hv.baits.map((b) => b.id)).toEqual([coin.id]);
+      expect(hv.treasures.some((t) => t.id === coin.id)).toBe(false);
+      g.m.drainEvents();
+      walk(g, r.id, offset(coin.pos, -20, 0), coin.pos);
+      expect(g.m.drainEvents().some((e) => e.type === 'baited' && e.runnerId === r.id)).toBe(true);
+      expect(g.m.baits).toHaveLength(0);
+      expect(g.m.viewFor(h.id, g.now).exposedRunners.map((x) => [x.id, x.why])).toEqual([[r.id, 'bait']]);
+      expect(g.m.viewFor(r.id, g.now).me!.exposedUntil).toBeGreaterThan(g.now);
+    });
+
+    it('a rigged coin turns back into a real coin when the bait expires', () => {
+      const { g, h, r } = live();
+      const coin = g.m.treasures.find((t) => t.kind !== 'mystery')!;
+      h.powerUp = 'bait';
+      expect(g.m.usePowerUp(h.id, { points: [coin.pos] }, g.now)).toBeNull();
+      g.advance(RULES.baitLifeS * 1000 + 400);
+      expect(g.m.baits).toHaveLength(0);
+      expect(g.m.treasures.some((t) => t.id === coin.id) || !g.m.zoneAt(g.now)).toBe(true);
+      expect(g.m.viewFor(r.id, g.now).treasures.filter((t) => t.id === coin.id)).toHaveLength(1);
+    });
+
+    it('lockdown closes a Vault but never the last open one', () => {
+      const { g, h } = live();
+      const [v1, v2, v3] = g.m.vaults;
+      h.powerUp = 'lockdown';
+      expect(g.m.usePowerUp(h.id, { target: v1.id }, g.now)).toBeNull();
+      expect(g.m.viewFor(h.id, g.now).vaults.find((v) => v.id === v1.id)).toMatchObject({ open: false, locked: true });
+      h.powerUp = 'lockdown';
+      expect(g.m.usePowerUp(h.id, { target: v2.id }, g.now)).toBeNull();
+      h.powerUp = 'lockdown';
+      expect(g.m.usePowerUp(h.id, { target: v3.id }, g.now)).toMatch(/last open/);
+      g.advance(RULES.lockdownS * 1000 + 400);
+      expect(g.m.viewFor(h.id, g.now).vaults.find((v) => v.id === v1.id)?.open).toBe(true);
+    });
+
+    it('tracker beats Ghost for the next two pings', () => {
+      const { g, h, r } = live();
+      h.pos = { ...g.m.zoneAt(g.now)!.center };
+      r.pos = offset(h.pos, 60, 0);
+      h.powerUp = 'tracker';
+      expect(g.m.usePowerUp(h.id, { target: r.id }, g.now)).toMatch(/within/);
+      r.pos = offset(h.pos, 30, 0);
+      expect(g.m.usePowerUp(h.id, { target: r.id }, g.now)).toBeNull();
+      r.powerUp = 'ghost';
+      expect(g.m.usePowerUp(r.id, {}, g.now)).toBeNull();
+      for (let i = 0; i < 2; i++) {
+        g.advance(RULES.pingEveryS * 1000);
+        expect(g.m.lastPing!.positions.map((p) => p.id)).toContain(r.id);
+      }
+      g.advance(RULES.pingEveryS * 1000);
+      expect(g.m.lastPing!.positions.map((p) => p.id)).not.toContain(r.id); // Ghost finally applies
+    });
+
+    it('refuses a Hunter power-up for a Runner and vice versa', () => {
+      const { g, h, r } = live();
+      r.powerUp = 'bait';
+      expect(g.m.usePowerUp(r.id, { points: [HOME] }, g.now)).toMatch(/not for your role/);
+      h.powerUp = 'shield';
+      expect(g.m.usePowerUp(h.id, {}, g.now)).toMatch(/not for your role/);
+    });
   });
 });

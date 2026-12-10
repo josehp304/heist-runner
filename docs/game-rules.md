@@ -58,8 +58,8 @@ If you change a rule, update this file in the same commit.
 - **Pickup** is automatic: walk within your pickup radius = your GPS accuracy clamped to
   `pickupMinM` 12 m … `pickupMaxM` 25 m (Magnet doubles it). No pickups while flagged as in a vehicle.
 - **Frenzy doubles** every pickup's value.
-- **Mystery box** every `mysteryEveryS` 120 s (first one 60 s into the hunt): 50% chance of 0–100 points
-  (steps of 10), 50% chance of a power-up. You hold at most one power-up.
+- **Mystery box** every `mysteryEveryS` 120 s (first one 60 s into the hunt): `mysteryPowerUpChance` 60%
+  chance of a Runner power-up, otherwise 0–100 points (steps of 10). You hold at most one power-up.
 - **Public treasure**: spawns with every ping, worth `publicValue` 100, lasts `publicLifeS` 45 s.
   Runners see it at once; the Hunter sees it `publicHunterDelayS` 15 s later.
 
@@ -80,8 +80,10 @@ If you change a rule, update this file in the same commit.
 - Everyone sees a **red circle** of radius `redCircleRadiusM` 35 m that contains the Hunter, at a random
   offset. It moves every `redCircleRefreshS` 15 s, or immediately if the Hunter walks out of it.
 - Runners within `heartbeatM` 35 m of a Hunter get a **heartbeat** (sound, haptics, red vignette).
+- **Runners see each other live** for the whole match (positions of every other Runner). The Hunter and
+  the TV view do not.
 - **Pings** every `pingEveryS` 60 s (first at 1:00; every `pingEveryFrenzyS` 30 s in Frenzy): every
-  Runner's position is shown to everyone for `pingVisibleS` 10 s. The **leader** (the Runner with the most
+  Runner's position is shown to the Hunter for `pingVisibleS` 10 s (Runners already see each other live). The **leader** (the Runner with the most
   banked, if above 0) wears a crown.
 - Runners who leave the zone are visible to the Hunter live.
 - **Scan** (Hunter): an arrow to the nearest Runner for `scanShowS` 5 s; cooldown `scanCooldownS` 120 s.
@@ -100,7 +102,12 @@ On success: the Hunter steals `tagStealFraction` 50% of the Runner's bag (rounde
 leader adds a bounty of `leaderBounty` 25% of the stolen amount. The Hunter scores stolen + bounty +
 `tagBonus` 30. The Runner gets a `tagShieldS` 30 s shield and is hidden from the next ping.
 
-## Power-ups (Runners, from mystery boxes)
+## Power-ups
+
+Everyone holds at most one power-up. Using one that needs a target opens a picker; Barricade and Bait are
+placed by tapping the map.
+
+### Runners (from mystery boxes, each equally likely)
 
 | Power-up | Effect |
 |---|---|
@@ -108,10 +115,45 @@ leader adds a bounty of `leaderBounty` 25% of the stolen amount. The Hunter scor
 | Decoy | The next ping shows you `decoyMinM` 50–`decoyMaxM` 100 m from where you are |
 | Magnet | Pickup radius doubled for `magnetS` 30 s |
 | Shield | Cannot be tagged for `shieldS` 20 s |
+| Barricade | Draw a line anywhere inside the zone (see below) |
+| Flare | Pick another Runner: the Hunter sees them live for `flareS` 12 s. The target is told who did it |
+| Adrenaline | For `adrenalineS` 30 s, anything you collect while moving at `sprintSpeed` 3 m/s or faster is worth double (stacks with Frenzy) |
+| Spyglass | You see the Hunter's exact position for `spyglassS` 8 s (only you) |
+| Jammer | Every Hunter's Scan is blocked and their tag list shows names without distances for `jammerS` 20 s |
+| Quick Bank | Your next bank needs `quickBankHoldS` 1 s instead of 3 s |
+
+### Barricade
+
+- Tap two points. The line keeps the drawn direction and is `barricadeMinM` 10 to `barricadeMaxM` 15 m long
+  (a longer line is trimmed from the first point, a shorter one stretched around its middle). Both points must
+  be inside the zone. It lasts `barricadeS` 60 s. One active barricade per player.
+- Everyone sees every barricade (yours in gold, others in orange) and gets a warning within
+  `barricadeWarnM` 20 m of one that is not theirs.
+- **Crossing someone else's barricade costs `barricadePenalty` 1000 points**, from banked points for a
+  Runner and from tag points for the Hunter. Scores can go negative. Its owner is immune, and each barricade
+  hits a player at most once. The victim sees the loss at once; the public leaderboard shows it only from the
+  next ping (a sudden −1000 would tell everyone where the victim is).
+- GPS jitter guard: a crossing counts only when you go from at least `barricadeSideM` 8 m on one side to at
+  least 8 m on the other, the move passes through the line itself (walking around an end is free), the new
+  side is confirmed by two fixes in a row, and the fixes are accurate to `barricadeMaxAccM` 20 m or better.
+- Only the victim and the owner are told about a hit (telling others would reveal where the victim is).
+
+### Hunter (from Hunter crates)
+
+A **Hunter crate** appears `hunterCrateFirstS` 90 s into the hunt and again `hunterCrateEveryS` 120 s after
+each pickup. Only Hunters see it (with a compass chip). Walking into it with an empty slot gives a random
+Hunter power-up. No crates in Practice (the bot does not use power-ups).
+
+| Power-up | Effect |
+|---|---|
+| Bait | Tap a coin on the map (within `baitPickM` 40 m of the tap) to rig it for `baitLifeS` 120 s. Nothing changes for Runners: same coin, same spot, same count. Whoever grabs it gets no points, is shown live to the Hunter for `baitRevealS` 10 s, and sees a full-screen "It was a trap!" alert. When the time runs out it is a real coin again |
+| Lockdown | Pick a Vault: it closes for `lockdownS` 30 s. The last open Vault can never be closed. A Runner banking there is pushed out |
+| Tracker | Pick a Runner within `trackerRangeM` 40 m: they appear at their true position in the next `trackerPings` 2 pings, even with Ghost, Decoy or the post-tag hide (those wait for a later ping). The Runner is told |
 
 ## Scoring and awards
 
-- **Runner score** = banked + 50% of the bag at the final whistle.
+- **Runner score** = banked + 50% of the bag at the final whistle (can be negative after a barricade
+  penalty; XP from score never goes below 0).
 - **Hunter score** = points from tags (stolen + bounty + 30 each).
 - Ranking: score, then distance. Awards: **Champion** (1st), **Ghost** (Runner tagged the fewest times),
   **Apex Hunter** (best Hunter), **Marathoner** (most distance).

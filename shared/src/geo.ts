@@ -52,6 +52,47 @@ export function lerpPoint(a: LatLng, b: LatLng, f: number): LatLng {
   return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
 }
 
+/** `p` in metres east (x) / north (y) of `origin`. Accurate for game-sized distances. */
+export function toLocal(origin: LatLng, p: LatLng): { x: number; y: number } {
+  return {
+    x: toRad(p.lng - origin.lng) * R_EARTH * Math.cos(toRad(origin.lat)),
+    y: toRad(p.lat - origin.lat) * R_EARTH,
+  };
+}
+
+/** Shortest distance in metres from `p` to the segment a–b. */
+export function distanceToSegment(p: LatLng, a: LatLng, b: LatLng): number {
+  const B = toLocal(a, b);
+  const P = toLocal(a, p);
+  const len2 = B.x * B.x + B.y * B.y;
+  const t = len2 ? Math.max(0, Math.min(1, (P.x * B.x + P.y * B.y) / len2)) : 0;
+  return Math.hypot(P.x - t * B.x, P.y - t * B.y);
+}
+
+/** Signed perpendicular distance (m) of `p` from the infinite line a→b: positive on the left. */
+export function sideOfLine(p: LatLng, a: LatLng, b: LatLng): number {
+  const B = toLocal(a, b);
+  const P = toLocal(a, p);
+  const len = Math.hypot(B.x, B.y) || 1;
+  return (B.x * P.y - B.y * P.x) / len;
+}
+
+/** Whether segment p1–p2 intersects segment a–b. */
+export function segmentsCross(p1: LatLng, p2: LatLng, a: LatLng, b: LatLng): boolean {
+  const o = a;
+  const A = { x: 0, y: 0 };
+  const B = toLocal(o, b);
+  const P = toLocal(o, p1);
+  const Q = toLocal(o, p2);
+  const cross = (u: { x: number; y: number }, v: { x: number; y: number }, w: { x: number; y: number }) =>
+    (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+  const d1 = cross(A, B, P);
+  const d2 = cross(A, B, Q);
+  const d3 = cross(P, Q, A);
+  const d4 = cross(P, Q, B);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
 /** Deterministic PRNG for tests and reproducible matches. */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

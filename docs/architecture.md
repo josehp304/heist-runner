@@ -25,13 +25,14 @@ it talks to `http://<host>:8787`. `VITE_SERVER_URL` overrides both.
 
 - Pure TypeScript, no I/O. Every method that depends on time takes `now`. Randomness comes from
   `opts.rng` (tests pass `mulberry32(seed)`).
-- State: `players` (Map), `phase`, `settings`, `treasures`, `vaults`, `publicTreasure`, `origin`,
+- State: `players` (Map), `phase`, `settings`, `treasures`, `vaults`, `publicTreasure`, `barricades`,
+  `baits`, `hunterCrate`, `origin`,
   `baseZone`, `zoneStages` (precomputed at start), timers (`headstartEndsAt`, `endsAt`, `nextPingAt`…),
   `lastPing`, `feed`, `results`.
 - Inputs: `addPlayer`, `disconnect`, `setReady`, `updateSettings`, `start`, `onPosition`, `tag`,
   `useAbility`, `usePowerUp`, `setPaths`. Each returns an error string or `null`, and/or emits events.
 - `tick(now)`: called every 200 ms by the server. Advances phases, zone warnings and shrinks, pings,
-  public treasure, mystery boxes, Frenzy, the bot Hunter, outside-zone drain, Vault banking and camping,
+  public treasure, mystery boxes, Hunter crates, barricade/bait expiry, Frenzy, the bot Hunter, outside-zone drain, Vault banking and camping,
   heartbeat, red-circle refresh, Hunter replacement, and the final whistle (`finish` → `results`).
 - Events: `emit()` queues `GameEvent`s; the server calls `drainEvents()` after every input/tick.
 - `viewFor(playerId, now)`: **the fog-of-war filter.** Builds a `Snapshot` with only what that
@@ -46,14 +47,19 @@ it talks to `http://<host>:8787`. `VITE_SERVER_URL` overrides both.
 |---|---|---|---|
 | `me` | own state | own state | null |
 | `zone`, `nextZone`, `vaults` | yes (during match) | yes | yes |
-| `treasures` | yes (`playing` only) | yes | yes |
+| `treasures` | yes (`playing` only), including coins rigged with Bait, unchanged | treasure minus rigged coins | like a Runner |
 | `publicTreasure.pos` | immediately | only after `revealAt` (+15 s) | immediately |
 | `redCircles` | every Hunter's | other Hunters' + own | every Hunter's |
-| `huntersExact` | only during a camping reveal | own position + other Hunters | only during a camping reveal |
+| `huntersExact` | only during a camping reveal or their own Spyglass | own position + other Hunters | only during a camping reveal |
 | `ping` (positions) | yes, for 10 s + 2 s | yes | yes |
 | `outsideRunners` | no | yes | no |
-| `nearbyRunners` (tag list, ≤ 50 m) | no | yes | no |
-| `players` | name, colour, role, banked score | same | same |
+| `runnersLive` (every other Runner, live) | yes | no | no |
+| `exposedRunners` (Flare / Bait) | no | yes | no |
+| `baits`, `hunterCrate` | no | yes | no |
+| `barricades` | yes | yes | yes |
+| `vaults[].locked` (Lockdown) | yes | yes | yes |
+| `nearbyRunners` (tag list, ≤ 50 m) | no | yes (names only, distance −1, while jammed) | no |
+| `players` | name, colour, role, banked score (barricade penalties appear from the next ping) | same | same |
 
 Spectators (`/?tv=CODE`) join with `spectate: true`. They get a synthetic id `tv-xxxxxxxx`
 that is not a player, so `viewFor` gives them the non-Hunter view. Every message they send after
@@ -66,7 +72,11 @@ joining is ignored.
 | `publicTreasure` | players whose role matches `forRole` (Runners first, Hunter 15 s later) |
 | `heartbeat`, `error`, `powerup` | only the player concerned |
 | `collected` | only the collector (otherwise it would leak the Runner's position) |
-| everything else (`ping`, `tagged`, `banked`, `zoneNext`, `zoneShrink`, `frenzy`, `reveal`, `phase`) | everyone |
+| `barricadeHit` | the victim and the barricade's owner (others would learn where the victim is) |
+| `flared` | the target, the flarer, Hunters |
+| `baited`, `tracked` | that Runner, Hunters |
+| `jammed` | the Runner who used it, Hunters |
+| everything else (`ping`, `tagged`, `banked`, `zoneNext`, `zoneShrink`, `frenzy`, `reveal`, `phase`, `barricade`, `lockdown`) | everyone |
 
 ## The server (`server/src/index.ts`)
 
@@ -132,7 +142,7 @@ App.tsx ─ view: onboarding | home | room(code, practice) | TV (?tv=CODE)
 
 Client → server (`ClientMsg`): `join {name,color,deviceId,spectate?}`, `pos {lat,lng,acc,ts}`,
 `ready {ready}`, `settings {settings: Partial<Settings>}`, `start`, `tag {target}`,
-`ability {ability: scan|silent}`, `powerup`, `rematch`, `sync {clientTs}`.
+`ability {ability: scan|silent}`, `powerup {target?, points?}` (a player or Vault id, or 1–2 map points), `rematch`, `sync {clientTs}`.
 
 Server → client (`ServerMsg`): `welcome {you,code}`, `snap {s: Snapshot}`, `ev {e: GameEvent}`,
 `results {r: Results}`, `sync {clientTs,serverTs}`, `error {message}`.

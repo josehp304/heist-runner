@@ -9,7 +9,8 @@
     "still": "remotion still src/index.ts Promo out/still.png",
     "capture": "cd .. && npx tsx video/capture/capture.ts",
     "typecheck": "tsc --noEmit",
-    "render:promo": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4"
+    "render:promo": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4",
+    "audio": "cd .. && npx tsx video/audio/make-audio.ts"
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",
@@ -17,7 +18,8 @@
     "@remotion/transitions": "4.0.549",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.549"
+    "remotion": "4.0.549",
+    "@remotion/media": "4.0.549"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

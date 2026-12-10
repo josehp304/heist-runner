@@ -23,6 +23,13 @@ Two compositions:
 | `shots/Finale.tsx` | 8 zone irises shut → FRENZY · 9 podium + real workout numbers · 10 pull back into the phone, logo + URL |
 | `Lab.tsx` | Art test bench (`Lab` composition): characters in poses. Not in the teaser |
 
+**Sound:** `audio/make-audio.ts` synthesises both tracks in code (no samples or licences) into
+`public/audio/music.wav` and `public/audio/sfx.wav`; `Teaser.tsx` plays them (music 0.5, effects 0.78; the mix
+peaks around −1 dB). The music is 120 BPM, so every cut (all multiples of 0.5 s) lands on the beat; each
+section of the score matches a shot (groove → night → chase with a stop on the TAG hit → silence as the iris
+shuts → Frenzy fanfare → results bells → end chord). Sound effects are a frame-timed cue list (`CUES`). If you
+change a shot's timing, move its cues and the matching music section, then run `npm run audio` and re-render.
+
 How the shots connect: each shot's last frame is built to equal the next shot's first frame. Shot 1's phone
 screen renders the same `ParkMap` at the scale/position Shot 2 opens with (`DIVE_SCALE`, `MAP_START`); Shot 2 ends
 on a gold coin filling the frame, which Shot 3 shrinks into the door; Shot 9's scene is a pure function

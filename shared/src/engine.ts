@@ -17,6 +17,7 @@ import type {
   HeistEndReason,
   HeistView,
   HeistWinner,
+  LocationReportKind,
   RunnerStatus,
   GameEvent,
   Phase,
@@ -199,6 +200,7 @@ export class Match {
   barricades: BarricadeState[] = [];
   baits: Bait[] = [];
   hunterCrate: { id: string; pos: LatLng } | null = null;
+  reportedLocations = new Set<string>();
   nextCrateAt = 0;
   /** Heist mode state (null in Classic) */
   heist: HeistState | null = null;
@@ -353,6 +355,49 @@ export class Match {
     }
   }
 
+  /** Explicitly remove a player who chose to leave the current match. */
+  leave(id: string, now = Date.now()) {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (this.phase === 'lobby' || this.phase === 'ended') return this.disconnect(id, now);
+
+    const H = this.heist;
+    if (H) {
+      for (const v of H.vaults) if (v.crackerId === id) v.crackerId = null;
+      if (H.reboot.userId === id) H.reboot.userId = null;
+      const bag = H.bags.find((b) => b.carrierId === id);
+      if (bag) {
+        bag.carrierId = null;
+        bag.pos = this.dropPoint(p.pos ?? bag.pos, now);
+      }
+    }
+
+    this.players.delete(id);
+    if (this.hostId === id) this.hostId = [...this.players.values()].find((x) => !x.bot)?.id ?? null;
+
+    const humans = [...this.players.values()].filter((x) => !x.bot);
+    const hasHumanHunter = humans.some((x) => x.role === 'hunter');
+    const hasHumanRunner = humans.some((x) => x.role === 'runner');
+    if (H && (!hasHumanHunter || !hasHumanRunner)) {
+      const winner = hasHumanHunter ? 'hunters' : hasHumanRunner ? 'runners' : p.role === 'hunter' ? 'runners' : 'hunters';
+      return this.finish(now, winner, 'abandoned');
+    }
+    if (humans.length <= 1) return this.finish(now);
+
+    // Keep a Classic match going if its only Hunter chose to leave.
+    if (!H && p.role === 'hunter' && !this.hunters.some((x) => x.bot || x.connected)) {
+      const sub = this.runners
+        .filter((x) => x.connected)
+        .sort((a, b) => a.banked + a.carried - (b.banked + b.carried))[0];
+      if (sub) {
+        sub.role = 'hunter';
+        sub.powerUp = null;
+        this.refreshRedCircle(sub, now);
+        this.log(now, 'info', `${sub.name} is now the Hunter`);
+      }
+    }
+  }
+
   setReady(id: string, ready: boolean) {
     const p = this.players.get(id);
     if (p) p.ready = ready;
@@ -365,6 +410,125 @@ export class Match {
     if (typeof s.timeScale === 'number' && s.timeScale >= 0.02 && s.timeScale <= 1) this.settings.timeScale = s.timeScale;
     if (s.game === 'classic' || s.game === 'heist') this.settings.game = s.game;
     if (typeof s.hunters === 'number' && Number.isInteger(s.hunters) && s.hunters >= RULES.heist.minHunters && s.hunters <= 11) this.settings.hunters = s.hunters;
+  }
+
+  private reportKey(kind: LocationReportKind, id: string) {
+    return `${kind}:${id}`;
+  }
+
+  private reportDestination(
+    old: LatLng,
+    center: LatLng,
+    radius: number,
+    excluded: LatLng[],
+    outside?: Zone,
+  ): LatLng {
+    let best: LatLng | null = null;
+    let bestDistance = 0;
+    const consider = (candidate: LatLng) => {
+      if (outside && distance(candidate, outside.center) <= outside.radius + 10) return null;
+      const moved = distance(old, candidate);
+      if (moved > bestDistance) {
+        best = candidate;
+        bestDistance = moved;
+      }
+      if (moved < RULES.locationReportMoveMinM) return null;
+      if (excluded.some((p) => distance(p, candidate) < RULES.vaultMinGapM / 2)) return null;
+      return candidate;
+    };
+    // Use public paths whenever they offer a valid replacement.
+    for (let i = 0; i < 100; i++) {
+      const candidate = this.pickPath(center, radius * 0.9);
+      if (!candidate) break;
+      const valid = consider(candidate);
+      if (valid) return valid;
+    }
+    // Thin or missing path data uses a random point within the same objective area.
+    for (let i = 0; i < 100; i++) {
+      const valid = consider(randomPointInCircle(center, radius * 0.9, this.rng));
+      if (valid) return valid;
+    }
+    return best ?? randomPointInCircle(center, radius * 0.9, this.rng);
+  }
+
+  /** Move a reported objective to another public path or a random fallback within its spawn area. */
+  reportLocation(id: string, kind: LocationReportKind, targetId: string, now = Date.now()): string | null {
+    if (this.phase !== 'playing') return 'Location reports are available during the match';
+    const p = this.players.get(id);
+    if (!p?.pos) return 'Your location is not available yet';
+
+    const key = this.reportKey(kind, targetId);
+    let pos: LatLng | null = null;
+    let move: ((old: LatLng) => LatLng) | null = null;
+    if (kind === 'vault' && !this.heist) {
+      const vault = this.vaults.find((v) => v.id === targetId);
+      if (vault) {
+        pos = vault.pos;
+        const index = this.vaults.indexOf(vault);
+        const stages = this.zoneStages.map((st) => st.to);
+        const target: Zone =
+          index === 0 && stages.length >= 1
+            ? { center: stages[stages.length - 1].center, radius: stages[stages.length - 1].radius * 0.8 }
+            : index === 1 && stages.length >= 2
+              ? { center: stages[stages.length - 2].center, radius: stages[stages.length - 2].radius * 0.8 }
+              : { center: this.baseZone!.center, radius: this.baseZone!.radius * 0.75 };
+        move = (old) => this.reportDestination(old, target.center, target.radius, this.vaults.filter((v) => v.id !== targetId).map((v) => v.pos));
+      }
+    } else if (kind === 'heistVault' && this.heist) {
+      const vault = this.heist.vaults.find((v) => v.id === targetId);
+      if (vault && !vault.cracked && !vault.crackerId && (p.role === 'runner' || vault.revealed)) {
+        pos = vault.pos;
+        const circles: Zone[] = [this.baseZone!, ...this.zoneStages.map((st) => st.to)];
+        const index = this.heist.vaults.indexOf(vault);
+        const outer = circles[Math.min(index, circles.length - 2)];
+        const inner = circles[Math.min(index + 1, circles.length - 1)];
+        move = (old) => this.reportDestination(
+          old,
+          outer.center,
+          outer.radius,
+          [...this.heist!.vaults.filter((v) => v.id !== targetId).map((v) => v.pos), this.heist!.bank, this.heist!.reboot.pos],
+          inner,
+        );
+      }
+    } else if (kind === 'bank' && this.heist && p.role === 'runner' && targetId === 'bank') {
+      pos = this.heist.bank;
+      const final = this.zoneStages[this.zoneStages.length - 1]?.to ?? this.baseZone!;
+      move = (old) => this.reportDestination(old, final.center, final.radius * 0.6, [...this.heist!.vaults.map((v) => v.pos), this.heist!.reboot.pos]);
+    } else if (kind === 'reboot' && this.heist && targetId === 'reboot' && !this.heist.reboot.userId && (p.role === 'runner' || this.heist.reboot.revealed)) {
+      pos = this.heist.reboot.pos;
+      const final = this.zoneStages[this.zoneStages.length - 1]?.to ?? this.baseZone!;
+      move = (old) => this.reportDestination(old, final.center, final.radius * 0.8, [...this.heist!.vaults.map((v) => v.pos), this.heist!.bank]);
+    } else if (kind === 'power' && !this.heist) {
+      const mystery = this.treasures.find((t) => t.id === targetId && t.kind === 'mystery');
+      if (mystery) {
+        pos = mystery.pos;
+        const zone = this.nextZone(now) ?? this.zoneAt(now)!;
+        move = (old) => this.reportDestination(old, zone.center, zone.radius, [...this.treasures.filter((t) => t.id !== targetId).map((t) => t.pos), ...[...this.players.values()].flatMap((x) => x.pos ? [x.pos] : [])]);
+      } else if (this.hunterCrate?.id === targetId && p.role === 'hunter') {
+        pos = this.hunterCrate.pos;
+        const zone = this.nextZone(now) ?? this.zoneAt(now)!;
+        move = (old) => this.reportDestination(old, zone.center, zone.radius, [...this.treasures.map((t) => t.pos), ...[...this.players.values()].flatMap((x) => x.pos ? [x.pos] : [])]);
+      }
+    }
+
+    if (!pos || !move) return 'That location cannot be reported';
+    if (this.reportedLocations.has(key)) return 'This location has already been moved';
+    if (distance(p.pos, pos) > RULES.locationReportRangeM) return `Get within ${RULES.locationReportRangeM} m to report this location`;
+    const next = move(pos);
+    if (distance(pos, next) < 2) return 'Could not find another location nearby';
+
+    if (kind === 'vault') this.vaults.find((v) => v.id === targetId)!.pos = next;
+    else if (kind === 'heistVault') this.heist!.vaults.find((v) => v.id === targetId)!.pos = next;
+    else if (kind === 'bank') this.heist!.bank = next;
+    else if (kind === 'reboot') this.heist!.reboot.pos = next;
+    else if (kind === 'power') {
+      const treasure = this.treasures.find((t) => t.id === targetId);
+      if (treasure) treasure.pos = next;
+      else if (this.hunterCrate?.id === targetId) this.hunterCrate.pos = next;
+    }
+    this.reportedLocations.add(key);
+    this.emit({ type: 'locationMoved', playerId: id, kind });
+    return null;
   }
 
   get isHeist() {
@@ -390,6 +554,7 @@ export class Match {
     if (!practice && humans.length < 2) return 'Need at least 2 players (or use Practice)';
 
     this.round++;
+    this.reportedLocations.clear();
     for (const p of humans) this.resetForRound(p);
 
     if (heist) {
@@ -1679,15 +1844,15 @@ export class Match {
       nextZone: active ? this.nextZone(now) : null,
       nextPingAt: this.nextPingAt,
       ping: active && showPing ? this.lastPing : null,
-      treasures,
+      treasures: treasures.map((t) => ({ ...t, reported: this.reportedLocations.has(this.reportKey('power', t.id)) })),
       publicTreasure: active ? publicTreasure : null,
-      vaults: active ? this.vaults.map((v) => ({ ...v, open: this.vaultOpen(v, now), locked: (v.lockedUntil ?? 0) > now })) : [],
+      vaults: active ? this.vaults.map((v) => ({ ...v, reported: this.reportedLocations.has(this.reportKey('vault', v.id)), open: this.vaultOpen(v, now), locked: (v.lockedUntil ?? 0) > now })) : [],
       barricades: active ? this.barricades.filter((b) => b.expiresAt > now).map(({ id, ownerId, a, b, expiresAt }) => ({ id, ownerId, a, b, expiresAt })) : [],
       runnersLive: active && isRunner ? this.runners.filter((r) => r.id !== id && r.pos).map((r) => ({ id: r.id, pos: r.pos! })) : [],
       exposedRunners:
         active && isHunter ? this.runners.filter((r) => r.pos && r.exposedUntil > now).map((r) => ({ id: r.id, pos: r.pos!, why: r.exposedWhy })) : [],
       baits: active && isHunter ? this.baits.map((b) => ({ id: b.id, kind: b.kind, pos: b.pos, expiresAt: b.expiresAt })) : [],
-      hunterCrate: active && isHunter && this.hunterCrate ? { ...this.hunterCrate } : null,
+      hunterCrate: active && isHunter && this.hunterCrate ? { ...this.hunterCrate, reported: this.reportedLocations.has(this.reportKey('power', this.hunterCrate.id)) } : null,
       heist: this.heist && (active || this.phase === 'ended') ? this.heistView(p, now) : null,
       redCircles: active
         ? this.hunters
@@ -1739,9 +1904,11 @@ export class Match {
           pos: v.pos,
           state: v.cracked ? 'cracked' : v.crackerId ? 'cracking' : this.inZone(v.pos, now) ? 'ready' : 'closed',
           crackEndsAt: v.crackerId ? v.crackStartedAt + this.s(RULES.heist.crackS) : null,
+          reported: this.reportedLocations.has(this.reportKey('heistVault', v.id)),
         })),
       bank: team ? H.bank : null,
-      reboot: team || rb.revealed ? { pos: rb.pos, revealed: rb.revealed, endsAt: rb.userId ? rb.startedAt + this.s(RULES.heist.rebootS) : null } : null,
+      bankReported: team && this.reportedLocations.has(this.reportKey('bank', 'bank')),
+      reboot: team || rb.revealed ? { pos: rb.pos, revealed: rb.revealed, endsAt: rb.userId ? rb.startedAt + this.s(RULES.heist.rebootS) : null, reported: this.reportedLocations.has(this.reportKey('reboot', 'reboot')) } : null,
       bags: H.bags.map((b) => ({ id: b.id, pos: b.pos, carrierId: b.carrierId })),
       runners: this.runners.map((r) => ({ id: r.id, status: r.status, rebooted: r.rebooted, carrying: H.bags.some((b) => b.carrierId === r.id) })),
       myAction,
@@ -1760,6 +1927,7 @@ export class Match {
       hunterRotation: this.hunterRotation,
       players: [...this.players.values()],
       treasures: this.treasures,
+      reportedLocations: [...this.reportedLocations],
       vaults: this.vaults,
       publicTreasure: this.publicTreasure,
       barricades: this.barricades,
@@ -1786,8 +1954,9 @@ export class Match {
 
   static fromJSON(data: ReturnType<Match['toJSON']>, opts: EngineOptions = {}): Match {
     const m = new Match(opts);
-    const { players, seq, joinCounter, ...rest } = data;
+    const { players, seq, joinCounter, reportedLocations = [], ...rest } = data;
     Object.assign(m, rest);
+    m.reportedLocations = new Set(reportedLocations);
     // every human gets a fresh disconnect grace period after a restore (otherwise a Hunter who never
     // disconnected, disconnectedAt 0, would be replaced on the first tick)
     const restoredAt = Date.now();

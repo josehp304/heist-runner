@@ -225,6 +225,9 @@ export class GameRoom extends DurableObject<Env> {
       case 'heist':
         err = this.match.heistAction(pid, msg.action === 'reboot' ? 'reboot' : 'crack', now);
         break;
+      case 'reportLocation':
+        err = typeof msg.targetId === 'string' ? this.match.reportLocation(pid, msg.kind, msg.targetId.slice(0, 64), now) : 'That location cannot be reported';
+        break;
       case 'rematch':
         // back to lobby for everyone; host starts the next round
         if (this.match.phase === 'ended' && pid === this.match.hostId) {
@@ -232,6 +235,9 @@ export class GameRoom extends DurableObject<Env> {
           this.match.results = null;
           for (const p of [...this.match.players.values()]) if (p.bot) this.match.players.delete(p.id);
         }
+        break;
+      case 'leave':
+        this.match.leave(pid, now);
         break;
       case 'tag':
         err = this.match.tag(pid, String(msg.target), now);
@@ -333,6 +339,8 @@ export class GameRoom extends DurableObject<Env> {
     switch (e.type) {
       case 'publicTreasure':
         return role === e.forRole;
+      case 'locationMoved':
+        return e.playerId === pid;
       case 'heartbeat':
       case 'error':
       case 'powerup':

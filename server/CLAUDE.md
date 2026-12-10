@@ -45,6 +45,8 @@ randomly and the lobby warns). Typical time is 0.2–0.6 s. Don't switch back to
   position. A new event type that reveals positions needs a rule here.
 - `heist` messages (`{t:'heist', action:'crack'|'reboot'}`) go straight to `match.heistAction`; anything but
   `reboot` is treated as `crack`.
+- `reportLocation` is checked by the engine for target visibility, player proximity and one report per
+  objective. `locationMoved` confirms success only to the reporting player; snapshots keep Heist fog rules.
 - `powerup` messages carry an optional `target` (sliced to 64 chars) and `points` (first 2 kept); the engine
   validates them.
 - Spectator ids start with `tv-` and every message from them after `join` is ignored.

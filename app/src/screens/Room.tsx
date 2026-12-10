@@ -362,7 +362,7 @@ export function Room({
       case 'heistEnd': {
         const myTeam = s?.me?.role === 'hunter' ? 'hunters' : 'runners';
         const won = e.winner === myTeam;
-        const why = { banked: 'The bag was banked!', eliminated: 'Every Runner was caught!', time: 'Time is up!', noVaults: 'No vaults left to crack!' }[e.reason];
+        const why = { banked: 'The bag was banked!', eliminated: 'Every Runner was caught!', time: 'Time is up!', noVaults: 'No vaults left to crack!', abandoned: 'The other team left the match!' }[e.reason];
         if (won) {
           sfx.win();
           haptic('success');
@@ -371,6 +371,11 @@ export function Room({
           haptic('heavy');
         }
         toast(`${e.winner === 'runners' ? '💰 RUNNERS WIN' : '👹 HUNTERS WIN'} — ${why}`, won ? 'mint' : 'red', 5000);
+        break;
+      }
+      case 'locationMoved': {
+        const label = { vault: 'Vault', heistVault: 'Vault', bank: 'Bank', reboot: 'Reboot point', power: 'Power-up' }[e.kind];
+        toast(`${label} moved. Thanks for reporting!`, 'mint', 3500);
         break;
       }
       case 'phase':
@@ -446,6 +451,11 @@ export function Room({
     onLeave();
   };
 
+  const exitMatch = () => {
+    send({ t: 'leave' });
+    leave();
+  };
+
   if (!snap) {
     return (
       <div className="screen dark" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -475,6 +485,7 @@ export function Room({
         myPos={fix?.pos ?? snap.me?.pos ?? null}
         myColor={profile.color}
         send={send}
+        onExit={exitMatch}
         serverNow={serverNow}
         onTap={walkTo}
         toasts={toasts}

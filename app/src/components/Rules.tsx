@@ -19,6 +19,8 @@ const RULES: { icon: string; title: string; body: string }[] = [
   { icon: '🔥', title: 'Frenzy', body: 'The final minute: double treasure, pings every 30 s. Most points wins — banked loot plus half your bag.' },
 ];
 
+RULES.push({ icon: '🚧', title: 'Report a blocked location', body: `Within ${R.locationReportRangeM} m of a Vault, mystery box or Hunter crate, tap “Report location” if it is inaccessible. It moves once to another spot.` });
+
 export function RulesSheet({ onClose, game = 'classic' }: { onClose: () => void; game?: GameKind }) {
   const heist = game === 'heist';
   const rows = heist ? HEIST_RULES : RULES;

@@ -132,7 +132,7 @@ export function TV({ code }: { code: string }) {
               )}
               <p className="sub" style={{ fontSize: 22 }}>
                 {heistResult
-                  ? `${{ banked: 'The bag was banked', eliminated: 'Every Runner was caught', time: 'Time ran out', noVaults: 'No vaults left to crack' }[heistResult.reason]} · ${heistResult.vaultsCracked} vaults cracked · ${heistResult.reboots} reboots`
+                  ? `${{ banked: 'The bag was banked', eliminated: 'Every Runner was caught', time: 'Time ran out', noVaults: 'No vaults left to crack', abandoned: 'The other team left the match' }[heistResult.reason]} · ${heistResult.vaultsCracked} vaults cracked · ${heistResult.reboots} reboots`
                   : `${results.rows[0]?.score} points`}{' '}
                 · {results.rows.reduce((a, r) => a + r.distanceM, 0)} m run together · {results.rows.reduce((a, r) => a + r.kcal, 0)} kcal
               </p>

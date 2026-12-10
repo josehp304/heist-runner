@@ -40,6 +40,8 @@ export const RULES = {
   publicHunterDelayS: 15,
   pickupMinM: 12,
   pickupMaxM: 25,
+  locationReportRangeM: 60, // player must be this close to report an objective
+  locationReportMoveMinM: 20, // preferred minimum move distance when the spawn area allows it
 
   vaultCount: 3,
   vaultRadiusM: 20,

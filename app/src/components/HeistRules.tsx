@@ -19,4 +19,6 @@ export const HEIST_RULES: { icon: string; title: string; body: string }[] = [
   { icon: '🚧', title: 'Barricades', body: `A Hunter who crosses a Runner's barricade is frozen for ${H.barricadeFreezeS} s and can't tag. Draw them across paths, never roads.` },
 ];
 
+HEIST_RULES.push({ icon: '🚧', title: 'Report a blocked location', body: `Within ${R.locationReportRangeM} m of a Vault, Bank or Reboot point, tap “Report location” if it is inaccessible. It moves once to another spot.` });
+
 export const HEIST_POWER_LIST = HEIST_POWER_UPS;

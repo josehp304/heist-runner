@@ -14,6 +14,7 @@ const HEIST_REASON: Record<HeistEndReason, string> = {
   eliminated: 'Every Runner was caught',
   time: 'Time ran out',
   noVaults: 'No vaults left to crack',
+  abandoned: 'The other team left the match',
 };
 
 /** a player's part in a Heist, for the table */

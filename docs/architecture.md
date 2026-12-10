@@ -155,7 +155,9 @@ App.tsx ─ view: onboarding | home | room(code, practice) | TV (?tv=CODE)
 Client → server (`ClientMsg`): `join {name,color,deviceId,spectate?}`, `pos {lat,lng,acc,ts}`,
 `ready {ready}`, `settings {settings: Partial<Settings>}`, `start`, `tag {target}`,
 `ability {ability: scan|silent}`, `powerup {target?, points?}` (a player or Vault id, or 1–2 map points),
-`heist {action: crack|reboot}` (start a hold at the vault or reboot point the Runner stands in), `rematch`, `sync {clientTs}`.
+`heist {action: crack|reboot}` (start a hold at the vault or reboot point the Runner stands in),
+`reportLocation {kind,targetId}` (moves a nearby inaccessible Vault, Bank, Reboot point or power-up location once),
+`rematch`, `sync {clientTs}`.
 `settings` also carries `game: classic|heist` and `hunters` (Heist Hunter count).
 
 Server → client (`ServerMsg`): `welcome {you,code}`, `snap {s: Snapshot}`, `ev {e: GameEvent}`,

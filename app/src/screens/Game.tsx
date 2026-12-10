@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { bearing, distance, distanceToSegment, type LatLng } from '@shared/geo';
 import { POWER_UP_INPUT, RULES } from '@shared/config';
-import type { ClientMsg, Snapshot } from '@shared/types';
+import type { ClientMsg, LocationReportKind, Snapshot } from '@shared/types';
 import { POWER_INFO, powerLabel } from '../lib/powerups';
 import { GameMap } from '../components/GameMap';
 import { Counter, fmtTime } from '../components/bits';
@@ -21,6 +21,7 @@ export function Game({
   myPos,
   myColor,
   send,
+  onExit,
   serverNow,
   onTap,
   toasts,
@@ -34,6 +35,7 @@ export function Game({
   myPos: LatLng | null;
   myColor: string;
   send: (m: ClientMsg) => void;
+  onExit: () => void;
   serverNow: () => number;
   onTap: (p: LatLng) => void;
   toasts: Toast[];
@@ -54,6 +56,7 @@ export function Game({
   /** a power-up placed on the map: barricade (2 taps) or bait (1 tap) */
   const [placing, setPlacing] = useState<null | { kind: 'line' | 'point'; pts: LatLng[] }>(null);
   const [trapSeen, setTrapSeen] = useState(0);
+  const [confirmExit, setConfirmExit] = useState(false);
   useEffect(() => {
     if (!shake) return;
     setShaking(true);
@@ -181,6 +184,26 @@ export function Game({
     ? heist.runners.map((r) => ({ ...r, player: snap.players.find((p) => p.id === r.id) }))
     : [];
 
+  const reportTargets: { kind: LocationReportKind; targetId: string; label: string; pos: LatLng; reported: boolean }[] = [];
+  if (snap.phase === 'playing') {
+    if (heist) {
+      for (const v of heist.vaults) {
+        if (v.state !== 'cracked' && v.state !== 'cracking') reportTargets.push({ kind: 'heistVault', targetId: v.id, label: 'Vault', pos: v.pos, reported: v.reported });
+      }
+      if (heist.bank) reportTargets.push({ kind: 'bank', targetId: 'bank', label: 'Bank', pos: heist.bank, reported: heist.bankReported });
+      if (heist.reboot && !heist.reboot.endsAt) reportTargets.push({ kind: 'reboot', targetId: 'reboot', label: 'Reboot point', pos: heist.reboot.pos, reported: heist.reboot.reported });
+    } else {
+      for (const v of snap.vaults) reportTargets.push({ kind: 'vault', targetId: v.id, label: 'Vault', pos: v.pos, reported: !!v.reported });
+      for (const t of snap.treasures) {
+        if (t.kind === 'mystery') reportTargets.push({ kind: 'power', targetId: t.id, label: 'Power-up', pos: t.pos, reported: !!t.reported });
+      }
+      if (snap.hunterCrate) reportTargets.push({ kind: 'power', targetId: snap.hunterCrate.id, label: 'Power-up', pos: snap.hunterCrate.pos, reported: snap.hunterCrate.reported });
+    }
+  }
+  const reportTarget = reportTargets
+    .filter((target) => !target.reported && myPos && distance(myPos, target.pos) <= RULES.locationReportRangeM)
+    .sort((a, b) => distance(myPos!, a.pos) - distance(myPos!, b.pos))[0];
+
   // compass hints for runners: nearest treasure, and nearest open vault when carrying loot
   const hint = (() => {
     if (!myPos || isHunter || snap.phase !== 'playing' || heist) return null;
@@ -299,10 +322,21 @@ export function Game({
             🎯
           </button>
         )}
+        <button className="icon-btn glass" onClick={() => setConfirmExit(true)} aria-label="Exit match" title="Exit match">
+          ×
+        </button>
       </div>
 
       {/* bottom dock */}
       <div className="hud-bottom">
+        {reportTarget && !placing && (
+          <button
+            className="btn block ghost"
+            onClick={() => send({ t: 'reportLocation', kind: reportTarget.kind, targetId: reportTarget.targetId })}
+          >
+            Can't reach this {reportTarget.label}? Report location
+          </button>
+        )}
         {!heist && !isHunter && me && me.bankProgress > 0 && me.carried > 0 && (
           <div className="dock glass" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
             <div style={{ fontWeight: 900 }}>🏦 Banking… stay in the Vault</div>
@@ -667,6 +701,21 @@ export function Game({
           </div>
         </div>
       )}
+
+      <AnimatePresence>
+        {confirmExit && (
+          <>
+            <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setConfirmExit(false)} />
+            <motion.div className="sheet glass" role="dialog" aria-modal="true" aria-labelledby="exit-title" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
+              <div className="grab" />
+              <h3 id="exit-title" style={{ fontSize: 22, marginBottom: 4 }}>Leave this match?</h3>
+              <p className="sub" style={{ marginTop: 0 }}>You’ll return to the home screen. If you’re the last player left, the match will end.</p>
+              <button className="btn block crimson" onClick={onExit}>Exit match</button>
+              <button className="btn block ghost" style={{ marginTop: 8 }} onClick={() => setConfirmExit(false)}>Keep playing</button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

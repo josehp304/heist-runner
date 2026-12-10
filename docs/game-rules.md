@@ -19,6 +19,14 @@ If you change a rule, update this file in the same commit.
   mode described in [Heist mode](#heist-mode). The modes above (`quick`/`series`/`practice`) apply to Classic only.
 - The **host** is the first player to join (the room creator). Only the host changes settings, starts and
   starts a rematch. If the host leaves, the next human becomes host. In-game, the host is a normal player.
+- Players can exit during a match. If that leaves no Hunters or no Runners in a Heist, the remaining team wins;
+  a Heist result records the match as abandoned. In Classic, the match ends when only one human remains.
+  If a Classic Hunter exits while at least two humans remain, a connected Runner takes over as Hunter.
+
+If a Vault, Bank, Reboot point, mystery box or Hunter crate is inaccessible, a player within
+`locationReportRangeM` 60 m can report it. The server moves it once to another public path when path data
+is available, or to a different random point in its valid spawn area. It tries to move it at least
+`locationReportMoveMinM` 20 m when the spawn area allows it.
 
 ## Arena
 

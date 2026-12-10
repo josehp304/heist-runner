@@ -57,8 +57,17 @@ async function phone(browser: Browser, name: string, color: string, onboarded = 
 }
 
 async function shot(page: Page, file: string) {
-  await page.screenshot({ path: `${OUT}/${file}.png` });
-  console.log('saved', file);
+  for (let i = 0; i < 4; i++) {
+    try {
+      await page.bringToFront();
+      await page.screenshot({ path: `${OUT}/${file}.png`, timeout: 15000 });
+      console.log('saved', file);
+      return;
+    } catch (e) {
+      await sleep(700);
+      if (i === 3) console.log('skip', file, String(e).slice(0, 80));
+    }
+  }
 }
 
 async function main() {
@@ -92,14 +101,15 @@ async function main() {
   await shot(host, '03-lobby');
 
   // speed the match up (dev hook) and start
-  await host.evaluate(() => (window as any).__trSend({ t: 'settings', settings: { timeScale: 0.12, size: 'small' } }));
+  await host.evaluate(() => (window as any).__trSend({ t: 'settings', settings: { timeScale: 0.3, size: 'small' } }));
   await sleep(500);
   await host.getByRole('button', { name: /start the hunt/i }).click();
   await sleep(1800);
   for (const [p, n] of [[host, 'a'], [p2, 'b'], [p3, 'c']] as const) await shot(p, `04-reveal-${n}`);
 
   // find who is hunter / runner
-  const roleOf = async (p: Page) => ((await p.textContent('.reveal-card h1')) ?? '').includes('Hunter') ? 'hunter' : 'runner';
+  const roleOf = async (p: Page) =>
+    (await p.evaluate(() => /The Hunter|STOLEN|Stolen|Runners are scattering/.test(document.body.innerText))) ? 'hunter' : 'runner';
   const pages = [host, p2, p3];
   const roles = await Promise.all(pages.map(roleOf));
   const hunter = pages[roles.indexOf('hunter')];
@@ -108,23 +118,24 @@ async function main() {
   await sleep(1500);
   await shot(hunter, '05-hunter-headstart');
 
-  // wait for the hunt to begin (head start 45 s × 0.12 ≈ 5.4 s)
-  await sleep(5000);
-  // runners walk around with the keyboard
+  // wait for the hunt to begin
+  await runner.waitForFunction(() => document.body.innerText.includes('PING'), null, { timeout: 30000 });
   const walk = async (p: Page, key: string, ms: number) => {
     await p.keyboard.down(key);
     await sleep(ms);
     await p.keyboard.up(key);
   };
-  await Promise.all([walk(runner, 'ArrowUp', 2500), walk(pages.find((p) => p !== runner && p !== hunter)!, 'ArrowRight', 2500)]);
-  await sleep(1500);
+  const other = pages.find((p) => p !== runner && p !== hunter)!;
+  await Promise.all([walk(runner, 'ArrowUp', 3000), walk(other, 'ArrowRight', 3000)]);
+  await sleep(1000);
   await shot(runner, '06-runner-hud');
   await shot(hunter, '07-hunter-hud');
 
-  // wait for the first ping (60 s × 0.12 = 7.2 s after start)
-  await sleep(2500);
-  await shot(runner, '08-runner-ping');
+  // wait for the first ping
+  await hunter.waitForSelector('.mk-ping', { timeout: 40000 });
+  await sleep(800);
   await shot(hunter, '09-hunter-ping');
+  await shot(runner, '08-runner-ping');
 
   // hunter opens the tag sheet
   await hunter.getByRole('button', { name: /^tag$/i }).click();
@@ -132,11 +143,12 @@ async function main() {
   await shot(hunter, '10-hunter-tag-sheet');
   await hunter.getByRole('button', { name: /cancel/i }).click();
 
-  // let the zone shrink and frenzy hit (shrink at 180 s × 0.12 = 21.6 s)
-  await sleep(16000);
+  // let the zone warning + shrink happen (warn at 150 s × 0.3 = 45 s after start)
+  await runner.waitForFunction(() => /Zone shrinks|shrink/i.test(document.body.innerText), null, { timeout: 90000 }).catch(() => {});
+  await sleep(1500);
   await shot(runner, '11-runner-zone');
   // wait for the end (600 s × 0.12 = 72 s)
-  await host.waitForSelector('.podium', { timeout: 90000 });
+  await host.waitForSelector('.podium', { timeout: 240000 });
   await sleep(2500);
   await shot(host, '12-results');
   await shot(hunter, '13-results-hunter');

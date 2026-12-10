@@ -230,3 +230,21 @@ describe('full match', () => {
     expect(copy.zoneAt(g.now)!.radius).toBe(g.m.zoneAt(g.now)!.radius);
   });
 });
+
+describe('fitness stats', () => {
+  it('accumulates distance, sprints and top speed from GPS fixes', () => {
+    const g = setup(3);
+    g.advance(RULES.headStartS * 1000 + 400);
+    const r = g.m.runners[0];
+    let t = g.now;
+    let pos = r.pos!;
+    for (let i = 0; i < 20; i++) {
+      t += 1000;
+      pos = offset(pos, 0, 4); // 4 m/s jog north
+      g.m.onPosition(r.id, pos, 5, t);
+    }
+    expect(r.distanceM).toBeGreaterThan(70);
+    expect(r.sprints).toBeGreaterThanOrEqual(1);
+    expect(r.topSpeed).toBeGreaterThan(3);
+  });
+});

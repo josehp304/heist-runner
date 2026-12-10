@@ -129,7 +129,7 @@ export function Game({
       {/* event feed */}
       <div className="feed">
         <AnimatePresence initial={false}>
-          {snap.feed.slice(-3).map((f) => (
+          {snap.feed.filter((f) => now - f.at < 7000).slice(-2).map((f) => (
             <motion.div key={f.at + f.text} className="feed-item" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={spring}>
               {f.text}
             </motion.div>

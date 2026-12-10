@@ -38,7 +38,7 @@ export function Results({
   }, [won, reward]);
 
   const top3 = [rows[1], rows[0], rows[2]];
-  const heights = [140, 190, 110];
+  const heights = [110, 150, 86];
   const gapToFirst = me && meIdx > 0 ? rows[0].score - me.score : 0;
   const levelUp = reward && levelFromXp(reward.after.xp).level > levelFromXp(reward.before.xp).level;
   const share = async () => {

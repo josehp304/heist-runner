@@ -1,5 +1,5 @@
 /**
- * Captures the real Treasure Rush UI for the promo video by playing a real match.
+ * Captures the real Heist Runner UI for the promo video by playing a real match.
  *
  *   npm run dev                                  # in the repo root (server :8787 + app :5173)
  *   npx tsx video/capture/capture.ts [appUrl]    # from the repo root

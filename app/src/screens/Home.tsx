@@ -123,7 +123,7 @@ export function Home({
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={spring} style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
           <Pip mood="happy" size={96} />
           <div>
-            <div className="eyebrow">Treasure Rush</div>
+            <div className="eyebrow">Heist Runner</div>
             <h1 className="title-xl">Ready to rush, {profile.name}?</h1>
           </div>
         </motion.div>

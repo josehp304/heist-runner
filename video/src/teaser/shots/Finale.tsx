@@ -155,7 +155,7 @@ export const ShotEnd: React.FC = () => {
   const sc = endScale + (DIVE_SCALE - endScale) * Easing.in(Easing.cubic)(back);
   const px = lerp(560, 960, back);
   const py = lerp(560, 540, back);
-  const logo = 'Treasure Rush';
+  const logo = 'Heist Runner';
   const pip = pop(f, 30, 30, 9);
   const url = glide(f, 52, 18);
   return (

@@ -157,7 +157,7 @@ export function TV({ code }: { code: string }) {
       <div className="glass" style={{ position: 'absolute', top: 16, right: 16, bottom: 16, width: 388, borderRadius: 28, padding: 22, background: 'var(--bg)', color: 'var(--text)', border: '2px solid var(--line)', borderBottomWidth: 4, boxShadow: '0 4px 12px rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', gap: 16, zIndex: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Treasure Rush</div>
+            <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Heist Runner</div>
             <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--green)', letterSpacing: '0.1em' }}>{code}</div>
           </div>
           {live && (

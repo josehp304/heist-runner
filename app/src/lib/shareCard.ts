@@ -45,7 +45,7 @@ export async function shareResultCard(
   g.textAlign = 'center';
   g.fillStyle = C.green;
   g.font = font(900, 40);
-  g.fillText('TREASURE RUSH', W / 2, 120);
+  g.fillText('HEIST RUNNER', W / 2, 120);
 
   // medal: a flat disc with a darker bottom edge, like the app's chunky buttons
   const [medal, medalEdge] = heist
@@ -128,8 +128,8 @@ export async function shareResultCard(
   const blob: Blob = await new Promise((res) => c.toBlob((b) => res(b!), 'image/png'));
   const file = new File([blob], 'treasure-rush.png', { type: 'image/png' });
   const text = heist
-    ? `${heist.won ? 'My team won' : 'We lost'} a Treasure Rush Heist — ${row.distanceM} m run, ${row.kcal} kcal 🏃💰`
-    : `I scored ${row.score} in Treasure Rush — ${row.distanceM} m run, ${row.kcal} kcal 🏃💎`;
+    ? `${heist.won ? 'My team won' : 'We lost'} a heist in Heist Runner — ${row.distanceM} m run, ${row.kcal} kcal 🏃💰`
+    : `I scored ${row.score} in Heist Runner — ${row.distanceM} m run, ${row.kcal} kcal 🏃💎`;
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file], text }).catch(() => {});
     return;

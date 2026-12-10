@@ -71,7 +71,7 @@ export function Lobby({
   };
   const share = async () => {
     sfx.tap();
-    if (navigator.share) await navigator.share({ title: 'Treasure Rush', text: `Join my Treasure Rush room ${code}`, url: link }).catch(() => {});
+    if (navigator.share) await navigator.share({ title: 'Heist Runner', text: `Join my Heist Runner room ${code}`, url: link }).catch(() => {});
     else await navigator.clipboard?.writeText(link);
   };
 

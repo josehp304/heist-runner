@@ -1,6 +1,6 @@
-# Treasure Rush: phone app
+# Heist Runner: phone app
 
-React 19 + Vite 8 web app (PWA) for the Treasure Rush GPS chase game.
+React 19 + Vite 8 web app (PWA) for the Heist Runner GPS chase game.
 
 - Agent and developer guide for this folder: [`CLAUDE.md`](CLAUDE.md)
 - Project overview and commands: [`../README.md`](../README.md), [`../CLAUDE.md`](../CLAUDE.md)

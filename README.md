@@ -1,4 +1,4 @@
-# Treasure Rush
+# Heist Runner
 
 A real-world GPS chase game for phones. Runners grab treasure around a park and bank it at Vaults. One player is the **Hunter**: they see Runners only on the location ping every 60 seconds, and they tag Runners in real life to steal their loot. The zone shrinks three times, and the last minute is a double-points Frenzy.
 

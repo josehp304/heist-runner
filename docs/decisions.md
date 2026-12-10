@@ -13,6 +13,7 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
 | **All rule numbers in `RULES`** + `timeScale` | Tuning in one file; tests/demos run a 10-minute match in seconds | Constants spread through code |
 | **Same Worker serves the app and the API** | One URL, one deploy, no CORS in production | Separate Pages project |
 | **MapLibre + OpenFreeMap tiles** | Free, no API key, good dark style | Google Maps/Mapbox (keys, billing) |
+| **Renamed from Treasure Rush to Heist Runner** (2026-12-11, user request) | The team Heist mode became the headline; the new name says what the game is | Keeping Treasure Rush. The web address (`treasure-rush.tr-server.workers.dev`, Worker `treasure-rush`) and internal package names were kept on purpose so links and QR codes keep working; both teasers' voice-overs still say "Treasure Rush" (on-screen text was updated) |
 | **Light green-and-white theme everywhere** (2026-12-11, user request) | One consistent, polished look: white cards with a chunky bottom border, green primary, red for the Hunter, green for Runners; the map uses OpenFreeMap "bright" recoloured at load into a flat light palette (`app/src/lib/mapTheme.ts`) so it matches the UI | The original dark navy game screens and dark map |
 | **All sound synthesised with Web Audio** (`app/src/lib/fx.ts`) | No audio assets to make or load; tiny bundle | Sound files |
 | **Haptics:** Vibration API on Android, the hidden `<input type="checkbox" switch>` tick on iOS 18+ | iOS Safari has no Vibration API | None available on iOS |

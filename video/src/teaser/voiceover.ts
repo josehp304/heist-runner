@@ -1,4 +1,6 @@
 /**
+ * NOTE: the game is now called "Heist Runner"; these recorded lines still say "Treasure Rush" (on-screen text was
+ * renamed, the audio was kept on purpose). Re-record the name lines to update it.
  * Voice-over for the teaser (ElevenLabs, voice "Elodie – Bubbly & Upbeat", model eleven_v4).
  * Both takes of the full script live in public/audio/vo/ (take1.mp3 is used, take2.mp3 is a spare).
  *

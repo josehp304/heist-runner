@@ -1,4 +1,4 @@
-# Treasure Rush: agent guide
+# Heist Runner: agent guide
 
 Read this first. It is the entry point for any agent working on this repo. The folder guides
 (`shared/CLAUDE.md`, `server/CLAUDE.md`, `app/CLAUDE.md`, `scripts/CLAUDE.md`) and `docs/` have the detail.

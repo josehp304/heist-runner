@@ -23,7 +23,7 @@ export const STORYBOARD: SceneSpec[] = [
   {
     id: 'intro',
     frames: 105,
-    copy: { title: 'Treasure Rush', tagline: 'Turn any park into a **real-life chase.**' },
+    copy: { title: 'Heist Runner', tagline: 'Turn any park into a **real-life chase.**' },
   },
   {
     id: 'hook',
@@ -142,7 +142,7 @@ export const STORYBOARD: SceneSpec[] = [
     frames: 165,
     transitionIn: 'sonar',
     sonarFrom: { x: 960, y: 540, color: '#FFB800' },
-    copy: { title: 'Treasure Rush', cta: 'Play free in your browser', url: 'treasure-rush.tr-server.workers.dev' },
+    copy: { title: 'Heist Runner', cta: 'Play free in your browser', url: 'treasure-rush.tr-server.workers.dev' },
   },
 ];
 

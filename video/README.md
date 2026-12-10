@@ -1,4 +1,4 @@
-# Treasure Rush videos
+# Heist Runner videos
 
 Made with [Remotion](https://www.remotion.dev).
 

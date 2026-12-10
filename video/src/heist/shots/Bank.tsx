@@ -325,7 +325,7 @@ export const ShotHBank: React.FC = () => {
 
 /* =========================================================================================
  * Shot 9 (105 f): the reverse dive (main teaser Shot 10): the win screen shrinks into the phone,
- * the phone turns upright, Pip pops out with the bag, "Treasure Rush" drops in letter by letter,
+ * the phone turns upright, Pip pops out with the bag, "Heist Runner" drops in letter by letter,
  * "HEIST MODE" slams on "Heist" (f45), then the browser line and the URL (f60).
  * ========================================================================================= */
 const PH_W = 540;
@@ -342,7 +342,7 @@ export const ShotHEnd: React.FC = () => {
   const sc = endScale + (DIVE_SCALE - endScale) * Easing.in(Easing.cubic)(back);
   const px = lerp(560, 960, back);
   const py = lerp(570, 540, back);
-  const logo = 'Treasure Rush';
+  const logo = 'Heist Runner';
   const pip = pop(f, 30, 30, 9);
   const heist = pop(f, HEIST_AT, 30, 8);
   const url = glide(f, URL_AT, 18);

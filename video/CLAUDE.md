@@ -38,7 +38,7 @@ on a gold coin filling the frame, which Shot 3 shrinks into the door; Shot 9's s
 (`ResultsScene f`) so Shot 10 can show its last frame inside the phone. Keep these pairs in sync when editing.
 The workout numbers come from `public/ui/results.json` (the captured match).
 
-Render: `npx remotion render src/index.ts Teaser out/treasure-rush-teaser.mp4` (about 2 minutes).
+Render: `npx remotion render src/index.ts Teaser out/heist-runner-teaser.mp4` (about 2 minutes).
 Check a frame: `npx remotion still src/index.ts Teaser out/f.png --frame=500`.
 
 ## Heist teaser (`src/heist/`)
@@ -66,7 +66,7 @@ chiHeist/hunter2`, and `HudBar tone="light"` (the app's current white HUD).
 a caper groove with a two-tone siren for the alarm, a stop on the TAG hit and a fanfare on RUNNERS WIN; cues are by
 global frame (shot starts 0, 90, 195, 300, 405, 495, 630, 705, 810). Move a cue when you move its beat.
 
-Render: `npx remotion render src/index.ts HeistTeaser out/treasure-rush-heist-teaser.mp4` (about 2 minutes).
+Render: `npx remotion render src/index.ts HeistTeaser out/heist-runner-heist-teaser.mp4` (about 2 minutes).
 
 ## Promo (`src/scenes/`)
 
@@ -101,7 +101,7 @@ The intro and outro use the app's real `Pip` mascot component (`app/src/componen
 ```bash
 npm install
 npm run studio        # live preview/editor at http://localhost:3000
-npm run render        # → out/treasure-rush-promo.mp4
+npm run render        # → out/heist-runner-teaser.mp4 (npm run render:promo for the promo)
 npx remotion still src/index.ts Promo out/f-500.png --frame=500   # check one frame
 npm run capture       # re-capture the UI (needs `npm run dev` running in the repo root)
 ```

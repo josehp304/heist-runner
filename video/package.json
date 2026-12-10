@@ -2,14 +2,14 @@
   "name": "treasure-rush-video",
   "private": true,
   "type": "module",
-  "description": "Promo video for Treasure Rush, made with Remotion from real UI captures",
+  "description": "Promo video for Heist Runner, made with Remotion from real UI captures",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts Teaser out/treasure-rush-teaser.mp4",
+    "render": "remotion render src/index.ts Teaser out/heist-runner-teaser.mp4",
     "still": "remotion still src/index.ts Promo out/still.png",
     "capture": "cd .. && npx tsx video/capture/capture.ts",
     "typecheck": "tsc --noEmit",
-    "render:promo": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4",
+    "render:promo": "remotion render src/index.ts Promo out/heist-runner-promo.mp4",
     "audio": "cd .. && npx tsx video/audio/make-audio.ts",
     "audio:heist": "cd .. && npx tsx video/audio/make-heist-audio.ts"
   },

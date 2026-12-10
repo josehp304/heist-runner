@@ -5,10 +5,11 @@
   "description": "Promo video for Treasure Rush, made with Remotion from real UI captures",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4",
+    "render": "remotion render src/index.ts Teaser out/treasure-rush-teaser.mp4",
     "still": "remotion still src/index.ts Promo out/still.png",
     "capture": "cd .. && npx tsx video/capture/capture.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "render:promo": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",

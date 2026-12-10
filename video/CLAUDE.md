@@ -1,8 +1,42 @@
-# video/: promo video (Remotion)
+# video/: promo videos (Remotion)
 
-A ~71 s, 1920×1080, 30 fps SaaS-style promo for Treasure Rush. It's built from **real UI captured from a real
-match** (no mock-ups), with kinetic type, phone/monitor frames and custom transitions. It's a standalone npm
-project (not a workspace): run `npm install` inside `video/`.
+Two compositions:
+
+- **`Teaser`** (31 s, the main one): a Duolingo-style illustrated motion-graphics piece. Flat vector characters
+  with jointed limbs, a camera that keeps moving, and every shot transforming into the next. The app's UI (HUD
+  bar, coins, Vault, ping rings, red circle, TAG, results cards) is redrawn as vector art. Code: `src/teaser/`.
+- **`Promo`** (71 s): the earlier product walkthrough built from real UI screenshots in phone frames. Code: `src/scenes/`.
+
+## Teaser (`src/teaser/`)
+
+| Path | What it is |
+|---|---|
+| `Teaser.tsx` | Shot order and length in frames (`SHOTS`); total length updates automatically |
+| `lib.ts` | Palette `P`, keyframe helper `kf(frame, [frames], [values])`, `pop`/`glide` springs, `squash`, `run` cycle, `rnd` |
+| `art/Character.tsx` | The character rig: `Character` (look + pose: limb angles, bob, lean, eyes, brows, mouth, squash) and `LOOKS` (runner Mia, ben, chi, hunter) |
+| `art/Props.tsx` | Phone prop, coins, Vault icon/door, diamond, crown, heart, burst, sparkle, confetti, ping rings, HUD bar, labels |
+| `art/ParkMap.tsx` | Top-down park map (spline paths, pond, trees, coins, Vaults; day/night) and `pathAt(u)` for walking along the path |
+| `shots/stage.tsx` | `Stage` (full-frame SVG + horizontal motion blur for whip pans) and `Cam` (look-at, zoom, roll, shake) |
+| `shots/Open.tsx` | 1 phone + Pip → dive into the screen · 2 park, collecting coins → push into a gold coin |
+| `shots/Vault.tsx` | 3 coin becomes the Vault door, BANKED · 4 night map, red circle, heartbeat · 5 PING → whip pan |
+| `shots/Chase.tsx` | 6 Hunter close-up → side-scrolling chase · 7 TAG, coins fly to the Hunter |
+| `shots/Finale.tsx` | 8 zone irises shut → FRENZY · 9 podium + real workout numbers · 10 pull back into the phone, logo + URL |
+| `Lab.tsx` | Art test bench (`Lab` composition): characters in poses. Not in the teaser |
+
+How the shots connect: each shot's last frame is built to equal the next shot's first frame. Shot 1's phone
+screen renders the same `ParkMap` at the scale/position Shot 2 opens with (`DIVE_SCALE`, `MAP_START`); Shot 2 ends
+on a gold coin filling the frame, which Shot 3 shrinks into the door; Shot 9's scene is a pure function
+(`ResultsScene f`) so Shot 10 can show its last frame inside the phone. Keep these pairs in sync when editing.
+The workout numbers come from `public/ui/results.json` (the captured match).
+
+Render: `npx remotion render src/index.ts Teaser out/treasure-rush-teaser.mp4` (about 2 minutes).
+Check a frame: `npx remotion still src/index.ts Teaser out/f.png --frame=500`.
+
+## Promo (`src/scenes/`)
+
+A ~71 s, 1920×1080, 30 fps SaaS-style promo built from **real UI captured from a real match**, with kinetic type,
+phone/monitor frames and custom transitions. Both compositions share one standalone npm project (not a workspace):
+run `npm install` inside `video/`.
 
 ## Files
 

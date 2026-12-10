@@ -331,7 +331,11 @@ export class Match {
     this.refillTreasures(now);
 
     for (const h of this.hunters) {
-      h.pos = h.bot ? offset(this.origin, 0, 0) : h.pos;
+      if (h.bot) {
+        // the bot starts at the arena edge so the player gets a fair head start
+        const th = this.rng() * Math.PI * 2;
+        h.pos = offset(this.origin, Math.cos(th) * R * 0.85, Math.sin(th) * R * 0.85);
+      }
       this.refreshRedCircle(h, now);
     }
 
@@ -859,7 +863,7 @@ export class Match {
     if (target && target.pos && distance(h.pos, target.pos) <= RULES.botTagM) this.tag(h.id, target.id, now);
   }
 
-  private finish(now: number) {
+  private finish(_now: number) {
     this.phase = 'ended';
     const rows: ResultRow[] = [...this.players.values()].map((p) => {
       const score = p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked + p.carried * 0.5);
@@ -896,7 +900,7 @@ export class Match {
 
   /* ---------------- views ---------------- */
 
-  publicPlayers(now: number): PlayerPublic[] {
+  publicPlayers(_now?: number): PlayerPublic[] {
     return [...this.players.values()]
       .sort((a, b) => a.joinOrder - b.joinOrder)
       .map((p) => ({

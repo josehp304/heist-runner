@@ -37,7 +37,7 @@ export function Onboarding({ profile, onDone }: { profile: Profile; onDone: (p: 
       <div className="center-col" style={{ justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', gap: 6, justifyContent: 'center' }}>
           {[0, 1, 2].map((i) => (
-            <motion.div key={i} animate={{ width: i === step ? 28 : 10, background: i <= step ? '#FFB800' : '#e8dcc6' }} transition={spring} style={{ height: 10, borderRadius: 99 }} />
+            <motion.div key={i} animate={{ width: i === step ? 28 : 10, background: i <= step ? '#58CC02' : '#E5E5E5' }} transition={spring} style={{ height: 10, borderRadius: 99 }} />
           ))}
         </div>
         <AnimatePresence mode="wait">
@@ -114,7 +114,7 @@ export function Home({
             <div className="hero-badge streak" title="Daily streak">
               {flame} <span className="num">{profile.streak}</span>
             </div>
-            <div className="hero-badge" style={{ color: '#6d28d9' }}>
+            <div className="hero-badge" style={{ color: 'var(--purple-edge)' }}>
               ⚡ Lv {lvl.level}
             </div>
           </div>

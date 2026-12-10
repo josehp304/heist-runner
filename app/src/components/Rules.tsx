@@ -31,17 +31,17 @@ export function RulesSheet({ onClose, game = 'classic' }: { onClose: () => void;
   const spring = { type: 'spring' as const, stiffness: 420, damping: 34 };
   return (
     <>
-      <motion.div className="overlay" style={{ background: 'rgba(15,23,42,0.5)' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-      <motion.div className="sheet glass" style={{ maxHeight: '86vh', overflowY: 'auto' }} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
+      <motion.div className="overlay" style={{ background: 'rgba(75,75,75,0.35)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+      <motion.div className="sheet glass" style={{ maxHeight: '86vh', overflowY: 'auto', background: 'var(--bg)', color: 'var(--text)' }} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
         <div className="grab" />
         <h2 className="title-l" style={{ marginBottom: 12 }}>{heist ? 'How to play: Heist' : 'How to play'}</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {rows.map((r, i) => (
             <motion.div key={r.title} style={{ display: 'flex', gap: 12 }} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.05 * i }}>
-              <div className="quest-icon" style={{ background: 'rgba(255,255,255,0.1)' }}>{r.icon}</div>
+              <div className="quest-icon" style={{ background: 'var(--bg-2)' }}>{r.icon}</div>
               <div>
                 <div style={{ fontWeight: 900 }}>{r.title}</div>
-                <div className="sub" style={{ fontSize: 14, color: '#cbd5e1' }}>{r.body}</div>
+                <div className="sub" style={{ fontSize: 14, color: 'var(--text-2)' }}>{r.body}</div>
               </div>
             </motion.div>
           ))}
@@ -50,14 +50,14 @@ export function RulesSheet({ onClose, game = 'classic' }: { onClose: () => void;
               <div style={{ fontWeight: 900, marginBottom: 6 }}>{g.title}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {(g.list as readonly PowerUp[]).map((pu) => (
-                  <div key={pu} className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
-                    {POWER_INFO[pu].icon} <b style={{ color: '#fff' }}>{POWER_INFO[pu].name}</b>: {heist && pu === 'barricade' ? `Draw a short line; a Hunter who crosses it is frozen for ${R.heist.barricadeFreezeS} s.` : POWER_INFO[pu].desc}
+                  <div key={pu} className="sub" style={{ fontSize: 13, color: 'var(--text-2)', margin: 0 }}>
+                    {POWER_INFO[pu].icon} <b style={{ color: 'var(--text)' }}>{POWER_INFO[pu].name}</b>: {heist && pu === 'barricade' ? `Draw a short line; a Hunter who crosses it is frozen for ${R.heist.barricadeFreezeS} s.` : POWER_INFO[pu].desc}
                   </div>
                 ))}
               </div>
             </div>
           ))}
-          <div className="sub" style={{ fontSize: 13, color: '#fda4af' }}>Safety: parks and open spaces only, never roads. Tags are a light touch.</div>
+          <div className="sub" style={{ fontSize: 13, color: 'var(--red-edge)', fontWeight: 800 }}>Safety: parks and open spaces only, never roads. Tags are a light touch.</div>
         </div>
         <button className="btn block" style={{ marginTop: 14 }} onClick={onClose}>
           Got it

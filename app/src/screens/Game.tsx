@@ -172,10 +172,10 @@ export function Game({
     if (!heist || isHunter || !myPos || iAmOut || snap.phase !== 'playing') return null;
     const near = (ps: LatLng[]) => ps.sort((a, b) => distance(myPos, a) - distance(myPos, b))[0] ?? null;
     const mk = (p: LatLng | null, icon: string, color: string) => (p ? { d: Math.round(distance(myPos, p)), b: bearing(myPos, p), icon, color } : null);
-    if (iCarry) return mk(heist.bank, '🏦 Bank', '#FFB800');
+    if (iCarry) return mk(heist.bank, '🏦 Bank', 'var(--yellow-ink)');
     const bag = near(heist.bags.filter((b) => !b.carrierId).map((b) => b.pos));
-    if (bag) return mk(bag, '💰 Bag', '#FFB800');
-    return mk(near(heist.vaults.filter((v) => v.state === 'ready').map((v) => v.pos)), '🔐 Vault', '#34d399');
+    if (bag) return mk(bag, '💰 Bag', 'var(--yellow-ink)');
+    return mk(near(heist.vaults.filter((v) => v.state === 'ready').map((v) => v.pos)), '🔐 Vault', 'var(--green-edge)');
   })();
   const roster = heist
     ? heist.runners.map((r) => ({ ...r, player: snap.players.find((p) => p.id === r.id) }))
@@ -216,7 +216,7 @@ export function Game({
 
       {/* top status pill */}
       <div className="hud-top">
-        <motion.div layout className={`pill glass ${me?.danger && !isHunter ? 'danger' : ''}`} style={isHunter ? { background: 'rgba(159,18,57,0.8)' } : undefined}>
+        <motion.div layout className={`pill glass ${isHunter ? 'hunter' : 'runner'} ${me?.danger && !isHunter ? 'danger' : ''}`}>
           <span>
             <span className="k">{headstart ? (isHunter ? 'Hunt in' : 'Scatter') : snap.frenzy ? 'Frenzy' : 'Time'}</span>
             <span className="num">{fmtTime(timeLeft)}</span>
@@ -225,14 +225,14 @@ export function Game({
           {heist ? (
             <span>
               <span className="k">{isHunter ? 'Caught' : 'Cracked'}</span>
-              <span className="num" style={{ color: isHunter ? '#fda4af' : '#34d399' }}>
+              <span className="num" style={{ color: isHunter ? 'var(--red)' : 'var(--green-edge)' }}>
                 {isHunter ? `${heistOut}/${heist.runners.length}` : `${cracked}/${RULES.heist.vaults}`}
               </span>
             </span>
           ) : (
             <span>
               <span className="k">{isHunter ? 'Stolen' : 'Banked'}</span>
-              <span className="num" style={{ color: isHunter ? '#fda4af' : '#34d399' }}>
+              <span className="num" style={{ color: isHunter ? 'var(--red)' : 'var(--green-edge)' }}>
                 <Counter value={isHunter ? me?.hunterPoints ?? 0 : me?.banked ?? 0} />
               </span>
             </span>
@@ -242,7 +242,7 @@ export function Game({
               <span className="sep" />
               <span>
                 <span className="k">Ping</span>
-                <span className="num" style={{ color: pingIn < 10000 ? '#FFB800' : '#fff' }}>
+                <span className="num" style={{ color: pingIn < 10000 ? 'var(--orange)' : 'var(--blue)' }}>
                   {fmtTime(pingIn)}
                 </span>
               </span>
@@ -307,7 +307,7 @@ export function Game({
           <div className="dock glass" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
             <div style={{ fontWeight: 900 }}>🏦 Banking… stay in the Vault</div>
             <div className="bar">
-              <i style={{ width: `${me.bankProgress * 100}%`, background: 'linear-gradient(180deg,#34d399,#10b981)' }} />
+              <i style={{ width: `${me.bankProgress * 100}%`, background: 'var(--green)' }} />
             </div>
           </div>
         )}
@@ -316,7 +316,7 @@ export function Game({
             <div style={{ fontSize: 30 }}>💥</div>
             <div>
               <div style={{ fontWeight: 900 }}>You're out</div>
-              <div className="sub" style={{ margin: 0, fontSize: 14, color: '#cbd5e1' }}>
+              <div className="sub" style={{ margin: 0, fontSize: 14, color: 'var(--text-2)' }}>
                 {heistMe?.rebooted ? "You're out for this match. Cheer on your team!" : 'A teammate can reboot you at the ♻️ reboot point.'}
               </div>
             </div>
@@ -329,7 +329,7 @@ export function Game({
               <span className="num">{Math.ceil(actionLeft / 1000)} s</span>
             </div>
             <div className="bar">
-              <i style={{ width: `${actionPct * 100}%`, transition: 'width 250ms linear', background: myAction.kind === 'crack' ? 'linear-gradient(180deg,#34d399,#10b981)' : 'linear-gradient(180deg,#c4b5fd,#8b5cf6)' }} />
+              <i style={{ width: `${actionPct * 100}%`, transition: 'width 250ms linear', background: myAction.kind === 'crack' ? 'var(--green)' : 'var(--purple)' }} />
             </div>
           </div>
         )}
@@ -360,13 +360,13 @@ export function Game({
         {hint && !placing && (hint.treasure || hint.vault) && (
           <div style={{ display: 'flex', gap: 8 }}>
             {hint.treasure && (
-              <div className="glass compass">
+              <div className="glass compass" style={{ color: 'var(--yellow-ink)' }}>
                 <span className="arrow" style={{ transform: `rotate(${hint.treasure.b}deg)` }}>↑</span>
                 <span>💰 {hint.treasure.d} m</span>
               </div>
             )}
             {hint.vault && (
-              <div className="glass compass" style={{ color: '#34d399' }}>
+              <div className="glass compass" style={{ color: 'var(--green-edge)' }}>
                 <span className="arrow" style={{ transform: `rotate(${hint.vault.b}deg)` }}>↑</span>
                 <span>🏦 {hint.vault.d} m</span>
               </div>
@@ -395,7 +395,7 @@ export function Game({
                 <span key={c.k} className={`tag-chip ${c.cls ?? ''}`}>{c.text}</span>
               ))}
               {crate && myPos && (
-                <div className="glass compass" style={{ color: '#fda4af' }}>
+                <div className="glass compass" style={{ color: 'var(--red)' }}>
                   <span className="arrow" style={{ transform: `rotate(${bearing(myPos, crate.pos)}deg)` }}>↑</span>
                   <span>📦 {Math.round(distance(myPos, crate.pos))} m</span>
                 </div>
@@ -411,7 +411,7 @@ export function Game({
         {placing && powerUp && (
           <div className="glass place-bar">
             <div style={{ fontWeight: 900 }}>{powerLabel(powerUp)}</div>
-            <div className="sub" style={{ margin: 0, fontSize: 14, color: '#cbd5e1' }}>
+            <div className="sub" style={{ margin: 0, fontSize: 14, color: 'var(--text-2)' }}>
               {placing.kind === 'line'
                 ? placing.pts.length < 2
                   ? `Tap ${placing.pts.length ? 'the second' : 'two'} point${placing.pts.length ? '' : 's'} on the map to draw a ${RULES.barricadeMinM}–${RULES.barricadeMaxM} m line across a path. Never across a road.`
@@ -441,7 +441,7 @@ export function Game({
               {/* one stat block: the Tag button needs the room on a 390 px screen */}
               {heist ? (
                 <div className="stat">
-                  <span className="v num" style={{ color: '#FFB800' }}>{heistActive}</span>
+                  <span className="v num" style={{ color: 'var(--red)' }}>{heistActive}</span>
                   <span className="l">{heistOut} out</span>
                 </div>
               ) : (
@@ -487,7 +487,7 @@ export function Game({
               ) : (
               <>
               <div className={`stat ${bagBump ? 'bag-bump' : ''}`} key={bagBump}>
-                <span className="v num" style={{ color: '#FFB800' }}>
+                <span className="v num" style={{ color: 'var(--yellow-ink)' }}>
                   🎒 {me?.carried ?? 0}
                 </span>
                 <span className="l">In your bag</span>
@@ -515,7 +515,7 @@ export function Game({
       <AnimatePresence>
         {tagOpen && isHunter && (
           <>
-            <motion.div className="overlay" style={{ background: 'rgba(15,23,42,0.4)' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setTagOpen(false)} />
+            <motion.div className="overlay" style={{ background: 'rgba(0,0,0,0.25)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setTagOpen(false)} />
             <motion.div className="sheet glass" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
               <div className="grab" />
               <h3 style={{ fontSize: 22, marginBottom: 4 }}>Who did you tag?</h3>
@@ -547,7 +547,7 @@ export function Game({
       <AnimatePresence>
         {picker && powerUp && (
           <>
-            <motion.div className="overlay" style={{ background: 'rgba(15,23,42,0.4)' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPicker(null)} />
+            <motion.div className="overlay" style={{ background: 'rgba(0,0,0,0.25)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setPicker(null)} />
             <motion.div className="sheet glass" initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
               <div className="grab" />
               <h3 style={{ fontSize: 22, marginBottom: 4 }}>{powerLabel(powerUp)}</h3>
@@ -616,7 +616,7 @@ export function Game({
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setRevealSeen(true)}>
             <motion.div className={`reveal-card ${isHunter ? 'hunter' : 'runner'}`} initial={{ rotateY: 90, scale: 0.8 }} animate={{ rotateY: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 18, delay: 0.2 }}>
               <div style={{ fontSize: 72 }}>{isHunter ? '👹' : '🏃'}</div>
-              <div className="eyebrow" style={{ color: 'rgba(255,255,255,0.8)' }}>
+              <div className="eyebrow" style={{ color: 'rgba(255,255,255,0.85)' }}>
                 You are
               </div>
               <h1 className="title-xl">{isHunter ? (heist && hunters.length > 1 ? 'A Hunter' : 'The Hunter') : 'A Runner'}</h1>
@@ -650,7 +650,7 @@ export function Game({
       <AnimatePresence>
         {headstart && timeLeft <= 3000 && timeLeft > 0 && (
           <motion.div key={Math.ceil(timeLeft / 1000)} className="overlay" style={{ background: 'transparent', backdropFilter: 'none', pointerEvents: 'none', zIndex: 50 }} initial={{ opacity: 0, scale: 2.2 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 380, damping: 20 }}>
-            <div className="big-count num" style={{ fontSize: 160, color: isHunter ? '#F43F5E' : '#FFB800', textShadow: '0 8px 0 rgba(0,0,0,0.35)' }}>
+            <div className="big-count num" style={{ fontSize: 160, color: isHunter ? 'var(--red)' : 'var(--green)', textShadow: isHunter ? '0 8px 0 var(--red-edge), 0 0 24px #fff' : '0 8px 0 var(--green-edge), 0 0 24px #fff' }}>
               {Math.ceil(timeLeft / 1000)}
             </div>
           </motion.div>
@@ -662,7 +662,7 @@ export function Game({
           <div style={{ textAlign: 'center', color: '#fff' }}>
             <div style={{ fontSize: 64 }}>🙈</div>
             <h2 className="title-l">Runners are scattering</h2>
-            <p className="sub">Stay at the start point</p>
+            <p className="sub" style={{ color: 'rgba(255,255,255,0.7)' }}>Stay at the start point</p>
             <div className="big-count num">{Math.ceil(timeLeft / 1000)}</div>
           </div>
         </div>

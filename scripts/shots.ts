@@ -71,7 +71,7 @@ async function shot(page: Page, file: string) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ executablePath: EDGE, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ executablePath: EDGE, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
 
   // 1. onboarding for a brand-new player
   const fresh = await phone(browser, 'New', '#3B82F6', false);
@@ -151,7 +151,7 @@ async function main() {
   await shot(runner, '08-runner-ping');
 
   // hunter opens the tag sheet
-  await hunter.getByRole('button', { name: /^tag$/i }).click();
+  await hunter.getByRole('button', { name: /^tag$/i }).click({ force: true });
   await sleep(700);
   await shot(hunter, '10-hunter-tag-sheet');
   await hunter.getByRole('button', { name: /cancel/i }).click();

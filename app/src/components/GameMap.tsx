@@ -10,8 +10,7 @@ import { shapeBarricade } from '@shared/engine';
 import { RULES } from '@shared/config';
 import type { Snapshot } from '@shared/types';
 
-const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
-const STYLE_FALLBACK = 'https://tiles.openfreemap.org/styles/positron';
+import { MAP, STYLE_FALLBACK, STYLE_LIGHT, applyMapTheme } from '../lib/mapTheme';
 
 type Poly = GeoJSON.Feature<GeoJSON.Polygon>;
 const ll = (p: LatLng): [number, number] => [p.lng, p.lat];
@@ -75,7 +74,7 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
     const start = myPos ?? { lat: 12.9763, lng: 77.5929 };
     const m = new maplibregl.Map({
       container: el.current,
-      style: STYLE_DARK,
+      style: STYLE_LIGHT,
       center: ll(start),
       zoom: 16.4,
       pitch: 35,
@@ -87,16 +86,14 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
     m.on('error', (e) => {
       // if the dark style is unavailable, fall back once
       // only when the style document itself failed (a single tile error must not swap styles)
-      if (!ready.current && !triedFallback && !m.isStyleLoaded() && String(e.error?.message ?? '').includes('styles/dark')) {
+      if (!ready.current && !triedFallback && !m.isStyleLoaded() && String(e.error?.message ?? '').includes('styles/bright')) {
         triedFallback = true;
         m.setStyle(STYLE_FALLBACK);
       }
     });
     m.on('load', () => {
-      // quieter base map so game layers pop
-      for (const layer of m.getStyle().layers ?? []) {
-        if (layer.type === 'symbol' && /poi|housenum/i.test(layer.id)) m.setLayoutProperty(layer.id, 'visibility', 'none');
-      }
+      // flat, light, quiet base map so game layers pop (palette in lib/mapTheme.ts)
+      applyMapTheme(m);
       m.addSource('outside', { type: 'geojson', data: fc([]) });
       m.addSource('zone', { type: 'geojson', data: fc([]) });
       m.addSource('next', { type: 'geojson', data: fc([]) });
@@ -106,26 +103,26 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
       m.addSource('barricades', { type: 'geojson', data: fc([]) });
       m.addSource('draft', { type: 'geojson', data: fc([]) });
       m.addSource('heist', { type: 'geojson', data: fc([]) });
-      m.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': '#020617', 'fill-opacity': 0.55 } });
-      m.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': '#38bdf8', 'line-width': 3, 'line-opacity': 0.9, 'line-blur': 0.5 } });
-      m.addLayer({ id: 'zone-glow', type: 'line', source: 'zone', paint: { 'line-color': '#38bdf8', 'line-width': 14, 'line-opacity': 0.18, 'line-blur': 8 } });
-      m.addLayer({ id: 'next-line', type: 'line', source: 'next', paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-dasharray': [2, 2], 'line-opacity': 0.9 } });
-      m.addLayer({ id: 'vault-fill', type: 'fill', source: 'vaults', paint: { 'fill-color': ['case', ['get', 'open'], '#10b981', '#64748b'], 'fill-opacity': 0.16 } });
-      m.addLayer({ id: 'vault-line', type: 'line', source: 'vaults', paint: { 'line-color': ['case', ['get', 'open'], '#34d399', '#64748b'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+      m.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': MAP.outside, 'fill-opacity': 0.22 } });
+      m.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': MAP.zone, 'line-width': 5, 'line-opacity': 1 } });
+      m.addLayer({ id: 'zone-glow', type: 'line', source: 'zone', paint: { 'line-color': MAP.zone, 'line-width': 16, 'line-opacity': 0.2, 'line-blur': 6 } });
+      m.addLayer({ id: 'next-line', type: 'line', source: 'next', paint: { 'line-color': MAP.next, 'line-width': 3, 'line-dasharray': [2, 1.6], 'line-opacity': 0.85 } });
+      m.addLayer({ id: 'vault-fill', type: 'fill', source: 'vaults', paint: { 'fill-color': ['case', ['get', 'open'], MAP.vault, MAP.closed], 'fill-opacity': 0.18 } });
+      m.addLayer({ id: 'vault-line', type: 'line', source: 'vaults', paint: { 'line-color': ['case', ['get', 'open'], MAP.vault, MAP.closed], 'line-width': 2.5, 'line-dasharray': [1, 1.5] } });
       // Heist objectives: vaults (mint, violet while cracking, grey when closed/cracked), bank (gold), reboot point (violet)
-      const hColor: maplibregl.ExpressionSpecification = ['match', ['get', 'k'], 'ready', '#10b981', 'cracking', '#8b5cf6', 'bank', '#FFB800', 'reboot', '#8b5cf6', '#64748b'];
+      const hColor: maplibregl.ExpressionSpecification = ['match', ['get', 'k'], 'ready', MAP.vault, 'cracking', MAP.alert, 'bank', MAP.bank, 'reboot', MAP.alert, MAP.closed];
       m.addLayer({ id: 'heist-fill', type: 'fill', source: 'heist', paint: { 'fill-color': hColor, 'fill-opacity': ['case', ['get', 'busy'], 0.3, 0.14] } });
       m.addLayer({ id: 'heist-line', type: 'line', source: 'heist', paint: { 'line-color': hColor, 'line-width': 2.5, 'line-dasharray': [1, 1.2] } });
-      m.addLayer({ id: 'red-fill', type: 'fill', source: 'red', paint: { 'fill-color': '#f43f5e', 'fill-opacity': 0.22 } });
-      m.addLayer({ id: 'red-line', type: 'line', source: 'red', paint: { 'line-color': '#f43f5e', 'line-width': 2.5, 'line-opacity': 0.9 } });
-      m.addLayer({ id: 'pickup', type: 'fill', source: 'pickup', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.08 } });
-      m.addLayer({ id: 'pickup-line', type: 'line', source: 'pickup', paint: { 'line-color': '#38bdf8', 'line-width': 1, 'line-opacity': 0.4 } });
+      m.addLayer({ id: 'red-fill', type: 'fill', source: 'red', paint: { 'fill-color': MAP.hunter, 'fill-opacity': 0.2 } });
+      m.addLayer({ id: 'red-line', type: 'line', source: 'red', paint: { 'line-color': MAP.hunter, 'line-width': 3, 'line-opacity': 1 } });
+      m.addLayer({ id: 'pickup', type: 'fill', source: 'pickup', paint: { 'fill-color': MAP.pickup, 'fill-opacity': 0.12 } });
+      m.addLayer({ id: 'pickup-line', type: 'line', source: 'pickup', paint: { 'line-color': MAP.pickup, 'line-width': 1.5, 'line-opacity': 0.6 } });
       // barricades: a glow, a solid bar, and hazard stripes; yours are gold, everyone else's orange-red
-      const barColor: maplibregl.ExpressionSpecification = ['case', ['get', 'mine'], '#FFB800', '#f97316'];
+      const barColor: maplibregl.ExpressionSpecification = ['case', ['get', 'mine'], MAP.mine, MAP.barricade];
       m.addLayer({ id: 'bar-glow', type: 'line', source: 'barricades', layout: { 'line-cap': 'round' }, paint: { 'line-color': barColor, 'line-width': 22, 'line-opacity': 0.25, 'line-blur': 8 } });
       m.addLayer({ id: 'bar-line', type: 'line', source: 'barricades', layout: { 'line-cap': 'round' }, paint: { 'line-color': barColor, 'line-width': 9 } });
-      m.addLayer({ id: 'bar-stripe', type: 'line', source: 'barricades', paint: { 'line-color': '#0f172a', 'line-width': 9, 'line-dasharray': [0.6, 0.9] } });
-      m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', layout: { 'line-cap': 'round' }, paint: { 'line-color': '#FFB800', 'line-width': 7, 'line-opacity': 0.85, 'line-dasharray': [1.2, 0.8] } });
+      m.addLayer({ id: 'bar-stripe', type: 'line', source: 'barricades', paint: { 'line-color': '#4B4B4B', 'line-width': 9, 'line-dasharray': [0.6, 0.9] } });
+      m.addLayer({ id: 'draft-line', type: 'line', source: 'draft', layout: { 'line-cap': 'round' }, paint: { 'line-color': MAP.mine, 'line-width': 7, 'line-opacity': 0.9, 'line-dasharray': [1.2, 0.8] } });
       ready.current = true;
       render();
     });
@@ -523,7 +520,7 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
         build: () => {
           const d = document.createElement('div');
           d.className = `mk mk-me ${isHunter ? 'hunter' : ''} ${myOut ? 'out' : ''}`;
-          d.style.background = isHunter ? '#F43F5E' : myColor;
+          d.style.background = isHunter ? MAP.hunter : myColor;
           if (myBag) {
             const tag = document.createElement('span');
             tag.className = 'bagb';

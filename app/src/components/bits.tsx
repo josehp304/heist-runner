@@ -31,7 +31,7 @@ export function Pip({ mood = 'happy', size = 120 }: { mood?: 'happy' | 'cheer' |
     <svg className="pip" width={size} height={size} viewBox="0 0 120 120" aria-label="Pip the fox">
       <ellipse cx="60" cy="112" rx="30" ry="5" fill="rgba(0,0,0,0.15)" />
       {/* backpack */}
-      <rect x="84" y="62" width="22" height="30" rx="8" fill="#8B5CF6" stroke="#6d28d9" strokeWidth="3" />
+      <rect x="84" y="62" width="22" height="30" rx="8" fill="#CE82FF" stroke="#A568CC" strokeWidth="3" />
       {/* ears */}
       <path d="M28 40 L38 10 L54 34 Z" fill="#F97316" stroke="#c2410c" strokeWidth="3" strokeLinejoin="round" />
       <path d="M92 40 L82 10 L66 34 Z" fill="#F97316" stroke="#c2410c" strokeWidth="3" strokeLinejoin="round" />
@@ -85,7 +85,7 @@ export function Confetti({ count = 80 }: { count?: number }) {
       left: Math.random() * 100,
       delay: Math.random() * 0.8,
       dur: 2.2 + Math.random() * 1.8,
-      color: ['#FFB800', '#10B981', '#8B5CF6', '#F43F5E', '#38BDF8'][i % 5],
+      color: ['#FFC800', '#58CC02', '#CE82FF', '#FF4B4B', '#1CB0F6'][i % 5],
       rot: Math.random() * 360,
     })),
   );

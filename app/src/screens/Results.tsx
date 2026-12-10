@@ -88,9 +88,10 @@ export function Results({
             className="card"
             style={{
               textAlign: 'center',
-              background: heist.winner === 'runners' ? 'linear-gradient(180deg,#FFB800,#F59E0B)' : 'linear-gradient(180deg,#F43F5E,#BE123C)',
-              color: heist.winner === 'runners' ? '#3b2a00' : '#fff',
+              background: heist.winner === 'runners' ? 'var(--green)' : 'var(--red)',
+              color: '#fff',
               border: 'none',
+              borderBottom: `4px solid ${heist.winner === 'runners' ? 'var(--green-edge)' : 'var(--red-edge)'}`,
             }}
             initial={{ scale: 0.7, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
@@ -125,7 +126,7 @@ export function Results({
           {top3.map((r, i) =>
             r ? (
               <motion.div key={r.id} className="col" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.2 + [1, 0, 2][i] * 0.25 }}>
-                <Avatar name={r.name} color={r.role === 'hunter' ? '#F43F5E' : r.color} size={44} />
+                <Avatar name={r.name} color={r.role === 'hunter' ? 'var(--red)' : r.color} size={44} />
                 <div style={{ fontWeight: 900, fontSize: 14, textAlign: 'center' }}>
                   {r.name}
                   {r.role === 'hunter' ? ' 👹' : ''}
@@ -200,7 +201,7 @@ export function Results({
           {rows.map((r, i) => (
             <motion.div key={r.id} className={`lb-row ${r.id === youId ? 'me' : ''}`} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ ...spring, delay: 0.6 + i * 0.06 }}>
               <span style={{ fontWeight: 900, width: 22 }}>{i + 1}</span>
-              <Avatar name={r.name} color={r.role === 'hunter' ? '#F43F5E' : r.color} size={34} />
+              <Avatar name={r.name} color={r.role === 'hunter' ? 'var(--red)' : r.color} size={34} />
               <span style={{ flex: 1, fontWeight: 800 }}>
                 {r.name} {r.role === 'hunter' && <span className="sub">· Hunter</span>}
                 {heist && (
@@ -246,7 +247,7 @@ export function Results({
             <motion.div initial={{ scale: 0.3, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }} className="flame-big">
               🔥
             </motion.div>
-            <motion.h1 className="title-xl" style={{ color: '#f97316', fontSize: 72 }} initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}>
+            <motion.h1 className="title-xl" style={{ color: 'var(--orange)', fontSize: 72 }} initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}>
               <Counter value={reward.after.streak} duration={900} />
             </motion.h1>
             <h2 className="title-l" style={{ marginBottom: 8 }}>day streak!</h2>

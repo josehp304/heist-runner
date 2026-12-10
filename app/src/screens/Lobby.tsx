@@ -34,7 +34,7 @@ export function Lobby({
   const [rules, setRules] = useState(false);
   const link = `${location.origin}/?room=${code}`;
   useEffect(() => {
-    QRCode.toDataURL(link, { margin: 1, width: 360, color: { dark: '#0F172A', light: '#FFFFFF' } }).then(setQr);
+    QRCode.toDataURL(link, { margin: 1, width: 360, color: { dark: '#4B4B4B', light: '#FFFFFF' } }).then(setQr);
   }, [link]);
 
   const players = snap?.players.filter((p) => !p.bot) ?? [];
@@ -76,13 +76,13 @@ export function Lobby({
   };
 
   return (
-    <div className="screen dark">
+    <div className="screen light">
       <div className="center-col">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <button className="btn ghost small" onClick={onLeave}>
             ← Leave
           </button>
-          <div className="eyebrow" style={{ color: '#94a3b8' }}>
+          <div className="eyebrow" style={{ color: 'var(--text-3)' }}>
             {heist ? 'Heist room' : practice ? 'Practice room' : 'Room code'}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -95,10 +95,10 @@ export function Lobby({
           </div>
         </div>
 
-        <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring} className="room-code">
+        <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring} className="room-code" style={{ color: 'var(--green)', textShadow: '0 4px 0 var(--green-edge)' }}>
           {code}
         </motion.div>
-        {!practice && <div className="qr">{qr && <img src={qr} alt={`QR code to join room ${code}`} />}</div>}
+        {!practice && <div className="qr" style={{ border: '2px solid var(--line)', borderBottomWidth: 4 }}>{qr && <img src={qr} alt={`QR code to join room ${code}`} />}</div>}
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4 }}>
           <h3 style={{ fontSize: 18 }}>Players</h3>
@@ -127,11 +127,11 @@ export function Lobby({
           </AnimatePresence>
           {practice && (
             <div className="player-row" style={{ borderStyle: 'dashed' }}>
-              <div className="avatar" style={{ background: '#F43F5E' }}>
+              <div className="avatar" style={{ background: 'var(--red)' }}>
                 👹
               </div>
               <div style={{ flex: 1, fontWeight: 800 }}>Shade Bot</div>
-              <span className="tag-chip" style={{ color: '#fda4af' }}>
+              <span className="tag-chip" style={{ background: 'var(--red-soft)', color: 'var(--red-edge)' }}>
                 Hunter
               </span>
             </div>
@@ -142,8 +142,8 @@ export function Lobby({
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {!practice ? (
               <>
-                <div className="eyebrow" style={{ color: '#94a3b8' }}>Game</div>
-                <div className="seg" style={{ background: '#0f172a' }}>
+                <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Game</div>
+                <div className="seg">
                   <button className={!heist ? 'on' : ''} onClick={() => setGame('classic')}>
                     <span style={{ display: 'block' }}>Classic</span>
                     <span style={{ display: 'block', fontSize: 11, opacity: 0.7 }}>grab and bank loot</span>
@@ -157,28 +157,28 @@ export function Lobby({
             ) : null}
             {heist && (
               <>
-                <div className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
+                <div className="sub" style={{ fontSize: 13, color: 'var(--text-2)', margin: 0 }}>
                   Runners crack a vault and carry the bag to the bank. Hunters tag them out before they get there.
                 </div>
-                <div className="eyebrow" style={{ color: '#94a3b8' }}>Hunters</div>
+                <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Hunters</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <button className="btn ghost small" aria-label="Fewer Hunters" disabled={hunters <= RULES.heist.minHunters} onClick={() => setHunters(hunters - 1)}>
                     −
                   </button>
-                  <div className="num" style={{ fontWeight: 900, fontSize: 22, minWidth: 28, textAlign: 'center', color: '#F43F5E' }}>
+                  <div className="num" style={{ fontWeight: 900, fontSize: 22, minWidth: 28, textAlign: 'center', color: 'var(--red)' }}>
                     {hunters}
                   </div>
                   <button className="btn ghost small" aria-label="More Hunters" disabled={hunters >= maxHunters} onClick={() => setHunters(hunters + 1)}>
                     +
                   </button>
                   <div style={{ flex: 1, textAlign: 'right', fontWeight: 800 }}>
-                    <span style={{ color: '#F43F5E' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: '#FFB800' }}>{plural(runners, 'Runner')}</span>
+                    <span style={{ color: 'var(--red)' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: 'var(--green-ink)' }}>{plural(runners, 'Runner')}</span>
                   </div>
                 </div>
               </>
             )}
-            <div className="eyebrow" style={{ color: '#94a3b8' }}>Arena</div>
-            <div className="seg" style={{ background: '#0f172a' }}>
+            <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Arena</div>
+            <div className="seg">
               {(['small', 'medium', 'large'] as const).map((s) => (
                 <button key={s} className={settings.size === s ? 'on' : ''} onClick={() => setSize(s)}>
                   <span style={{ display: 'block' }}>{s === 'small' ? 'Small' : s === 'medium' ? 'Medium' : 'Large'}</span>
@@ -188,8 +188,8 @@ export function Lobby({
             </div>
             {!practice && !heist && (
               <>
-                <div className="eyebrow" style={{ color: '#94a3b8' }}>Mode</div>
-                <div className="seg" style={{ background: '#0f172a' }}>
+                <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Mode</div>
+                <div className="seg">
                   <button className={settings.mode === 'quick' ? 'on' : ''} onClick={() => setMode('quick')}>
                     <span style={{ display: 'block' }}>Quick</span>
                     <span style={{ display: 'block', fontSize: 11, opacity: 0.7 }}>random Hunter</span>
@@ -209,10 +209,10 @@ export function Lobby({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <div style={{ fontWeight: 900 }}>🦹 Heist</div>
               <div style={{ fontWeight: 800 }}>
-                <span style={{ color: '#F43F5E' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: '#FFB800' }}>{plural(runners, 'Runner')}</span>
+                <span style={{ color: 'var(--red)' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: 'var(--green-ink)' }}>{plural(runners, 'Runner')}</span>
               </div>
             </div>
-            <div className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
+            <div className="sub" style={{ fontSize: 13, color: 'var(--text-2)', margin: 0 }}>
               Runners crack a vault and carry the bag to the bank. Hunters tag them out. Tap ? for the rules.
             </div>
           </div>
@@ -225,7 +225,7 @@ export function Lobby({
         )}
 
         <label className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
-          <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} style={{ width: 22, height: 22, accentColor: '#8B5CF6' }} />
+          <input type="checkbox" checked={simulate} onChange={(e) => setSimulate(e.target.checked)} style={{ width: 22, height: 22, accentColor: 'var(--green)' }} />
           <div style={{ flex: 1 }}>
             <div style={{ fontWeight: 800 }}>Demo movement</div>
             <div className="sub" style={{ fontSize: 13 }}>Move with arrow keys / WASD or tap the map instead of GPS</div>
@@ -235,7 +235,7 @@ export function Lobby({
         {locError && !simulate && <div className="toast red">{locError}</div>}
 
         {hasFix && paths !== 'none' && (
-          <div className="sub" style={{ fontSize: 13, textAlign: 'center', color: paths === 'failed' ? '#f59e0b' : undefined }}>
+          <div className="sub" style={{ fontSize: 13, textAlign: 'center', color: paths === 'failed' ? 'var(--orange-edge)' : undefined }}>
             {paths === 'loading' && '🗺️ Finding public paths near the host…'}
             {paths === 'ready' && '✅ Treasure and Vaults will spawn only on public roads and paths'}
             {paths === 'failed' && "⚠️ Couldn't load the paths map — treasure may land off-path. Skip any you can't reach."}

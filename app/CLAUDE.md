@@ -15,7 +15,7 @@ It shows state from the server and sends intents. **It never decides game outcom
 | `src/screens/Game.tsx` | In-match HUD: top bar (time, banked/stolen, next ping), banners, map, feed, compass chips (nearest treasure / Vault), bottom dock (bag, rank, power-up; Hunter: Scan, Silent step, Tag), tag sheet, role reveal card, 3-2-1 countdown, heartbeat vignette, Frenzy glow, screen wake lock |
 | `src/screens/Results.tsx` | Podium, awards, workout card, XP bar, quests, streak celebration overlay, share image, Rematch (host) / Leave |
 | `src/screens/TV.tsx` | Projector view (`/?tv=CODE`): QR + code in the lobby, live map (fits the zone) + leaderboard + event banners, winner screen |
-| `src/components/GameMap.tsx` | MapLibre map: OpenFreeMap dark style (with a fallback), zone ring + darkened outside, dashed next zone, red circles, ping markers, treasure/Vault/public-treasure markers, own position; `follow` and `fitZone` camera modes |
+| `src/components/GameMap.tsx` | MapLibre map: flat light base map (`lib/mapTheme.ts`), zone ring + tinted outside, dashed next zone, red circles, ping markers, treasure/Vault/public-treasure markers, own position; `follow` and `fitZone` camera modes |
 | `src/components/bits.tsx` | `Pip` (mascot SVG), `Avatar`, `Counter` (rolling number), `Confetti`, `fmtTime` |
 | `src/components/Rules.tsx` | How-to-play bottom sheet. **Keep in sync with `docs/game-rules.md`** |
 | `src/lib/net.ts` | `SERVER_URL`, `createRoom`, `roomExists`, `GameSocket` (reconnect with backoff, re-join, server clock offset via `sync`) |
@@ -24,18 +24,31 @@ It shows state from the server and sends intents. **It never decides game outcom
 | `src/lib/fx.ts` | Synthesised sounds (`sfx.*`), match music (`startMusic`/`stopMusic`), haptics (`haptic()`), mute state (`tr-muted`) |
 | `src/lib/shareCard.ts` | Draws a 1080×1350 result card on a canvas; Web Share with the file, or a download |
 | `src/styles.css` | All styling (one global stylesheet, no CSS framework) |
-| `public/` | `favicon.svg`, `manifest.webmanifest` (standalone PWA, dark theme) |
+| `public/` | `favicon.svg`, `manifest.webmanifest` (standalone PWA, white theme) |
 | `vite.config.ts` | React plugin, `@shared` alias → `../shared/src`, dev server on :5173 with `host: true` |
 
 ## Design language
 
-- Playful and bright, like a casual mobile game: rounded **Nunito** (Google Fonts), chunky "3D" buttons
-  (`.btn` with a coloured bottom edge `--edge`), springy motion, a mascot (Pip the fox).
-- Tokens on `:root` in `styles.css`: `--gold` #FFB800 (primary/Runner), `--crimson` #F43F5E (Hunter/danger),
-  `--mint` #10B981 (Vault/success), `--violet` #8B5CF6 (pings/mystery), `--sky` #38BDF8 (zone), `--ink`
-  #0F172A (dark UI), `--cream` #FFF8EC (light screens). Each colour has an `-edge` shade for button depth.
-- Light screens (`.screen.light`: home, results) and dark screens (`.screen.dark`, the game, `.glass` panels over the map).
-- The Hunter's UI uses crimson; Runners' uses gold.
+- Playful and bright, like a casual mobile game: green and white, rounded **Nunito** (Google Fonts), chunky
+  "3D" buttons (`.btn` with a darker bottom edge `--edge`), springy motion, a mascot (Pip the fox).
+  Style inspiration only: no third-party assets, logos or wording.
+- Tokens on `:root` in `styles.css` (use `var(--…)` in inline styles; never hard-code a colour in a screen):
+  - `--green` #58CC02 (primary, Runner team, success, zone), `--green-edge` #46A302, `--green-soft` #D7FFB8, `--green-ink` #2B7A00
+  - `--blue` #1CB0F6 (info, pings, pickup radius), `--red` #FF4B4B (Hunter, danger), `--yellow` #FFC800
+    (treasure, gold, points, podium #1), `--purple` #CE82FF (mystery, alerts, power-ups, XP), `--orange` #FF9600
+    (streak, barricades). Each has `-edge` (button depth) and most have `-soft` (chip/tint fill).
+  - Neutrals: `--text` #4B4B4B, `--text-2` #777777 (secondary), `--text-3` #AFAFAF (eyebrows/disabled),
+    `--line` #E5E5E5 / `--line-2` #D7D7D7 (borders), `--bg` #FFFFFF, `--bg-2` #F7F7F7 (subtle fills), `--track` (bar tracks).
+  - Old names (`--gold`, `--mint`, `--crimson`, `--violet`, `--sky`, `--cream`, `--ink`) are aliases onto the new palette.
+- Every screen is white (`--bg`), the lobby and the TV page included; the base map is light (`lib/mapTheme.ts`).
+  The Hunter's head-start "eyes closed" screen is the one deliberate dark surface.
+- House style: cards are white with `2px solid var(--line)` and a 4px bottom border, radius 16–20px, no drop
+  shadow; panels over the map (`.glass`, HUD, dock, sheets) are white cards plus a soft `0 4px 12px rgba(0,0,0,0.08)`.
+  Segmented controls (`.seg`) are white with a green selected state. Chips: soft fill + strong text, radius 999px.
+  Headings `--text` weight 900, eyebrows `--text-3` uppercase. Toasts are solid colour with white text (yellow: dark text).
+- The Hunter's UI uses red; Runners' uses green. Gold/yellow is for treasure and points only.
+- The share card (`lib/shareCard.ts`) draws on a canvas, so it copies the palette as hex constants: white
+  background, green accent band, dark text, white stat cards.
 - Respect safe areas (`--safe-top`/`--safe-bottom`). Test at 390×844 (iPhone).
 - Animation: Motion (`motion/react`) springs. `prefers-reduced-motion` currently only neutralises CSS
   animations/transitions (end of `styles.css`); Motion springs do not check it yet.

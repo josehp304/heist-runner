@@ -23,7 +23,7 @@ export function TV({ code }: { code: string }) {
   const link = `${location.origin}/?room=${code}`;
 
   useEffect(() => {
-    QRCode.toDataURL(link, { margin: 1, width: 480, color: { dark: '#0F172A', light: '#FFFFFF' } }).then(setQr);
+    QRCode.toDataURL(link, { margin: 1, width: 480, color: { dark: '#4B4B4B', light: '#FFFFFF' } }).then(setQr);
   }, [link]);
 
   useEffect(() => {
@@ -115,20 +115,20 @@ export function TV({ code }: { code: string }) {
   const timeLeft = snap ? (snap.phase === 'headstart' ? snap.headstartEndsAt - now : snap.endsAt - now) : 0;
 
   return (
-    <div className="game" onClick={unlockAudio}>
+    <div className="game" style={{ background: 'var(--bg)' }} onClick={unlockAudio}>
       {live && snap && <GameMap snap={snap} myPos={null} myColor="#fff" follow={false} fitZone now={now} />}
       {!live && (
-        <div className="screen dark" style={{ alignItems: 'center', justifyContent: 'center', right: 420 }}>
+        <div className="screen light" style={{ alignItems: 'center', justifyContent: 'center', right: 420 }}>
           {results ? (
             <div style={{ textAlign: 'center' }}>
               <Confetti />
-              <div className="eyebrow" style={{ color: '#94a3b8' }}>Round {results.round} · {heistResult ? 'Heist' : 'Winner'}</div>
+              <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Round {results.round} · {heistResult ? 'Heist' : 'Winner'}</div>
               {heistResult ? (
-                <h1 style={{ fontSize: 96, color: heistResult.winner === 'runners' ? '#FFB800' : '#F43F5E', textShadow: `0 6px 0 ${heistResult.winner === 'runners' ? '#D99A00' : '#9f1239'}` }}>
+                <h1 style={{ fontSize: 96, color: heistResult.winner === 'runners' ? 'var(--green)' : 'var(--red)', textShadow: `0 6px 0 ${heistResult.winner === 'runners' ? 'var(--green-edge)' : 'var(--red-edge)'}` }}>
                   {heistResult.winner === 'runners' ? 'RUNNERS WIN' : 'HUNTERS WIN'}
                 </h1>
               ) : (
-                <h1 style={{ fontSize: 96, color: '#FFB800', textShadow: '0 6px 0 #D99A00' }}>{results.rows[0]?.name}</h1>
+                <h1 style={{ fontSize: 96, color: 'var(--yellow)', textShadow: '0 6px 0 var(--yellow-edge)' }}>{results.rows[0]?.name}</h1>
               )}
               <p className="sub" style={{ fontSize: 22 }}>
                 {heistResult
@@ -139,13 +139,13 @@ export function TV({ code }: { code: string }) {
             </div>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 48 }}>
-              <div style={{ background: '#fff', padding: 18, borderRadius: 28, width: 340, height: 340 }}>
+              <div style={{ background: 'var(--bg)', padding: 18, borderRadius: 28, width: 340, height: 340, border: '2px solid var(--line)', borderBottomWidth: 4 }}>
                 {qr && <img src={qr} alt="Join QR code" style={{ width: '100%', height: '100%' }} />}
               </div>
               <div>
                 <Pip mood="cheer" size={120} />
-                <div className="eyebrow" style={{ color: '#94a3b8', fontSize: 18 }}>Scan to join · or enter code</div>
-                <div className="room-code" style={{ fontSize: 120, textAlign: 'left' }}>{code}</div>
+                <div className="eyebrow" style={{ color: 'var(--text-3)', fontSize: 18 }}>Scan to join · or enter code</div>
+                <div className="room-code" style={{ fontSize: 120, textAlign: 'left', color: 'var(--green)', textShadow: '0 6px 0 var(--green-edge)' }}>{code}</div>
                 <div className="sub" style={{ fontSize: 20 }}>{location.host}</div>
               </div>
             </div>
@@ -154,15 +154,15 @@ export function TV({ code }: { code: string }) {
       )}
 
       {/* sidebar */}
-      <div className="glass dark" style={{ position: 'absolute', top: 16, right: 16, bottom: 16, width: 388, borderRadius: 28, padding: 22, display: 'flex', flexDirection: 'column', gap: 16, zIndex: 20 }}>
+      <div className="glass" style={{ position: 'absolute', top: 16, right: 16, bottom: 16, width: 388, borderRadius: 28, padding: 22, background: 'var(--bg)', color: 'var(--text)', border: '2px solid var(--line)', borderBottomWidth: 4, boxShadow: '0 4px 12px rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', gap: 16, zIndex: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div className="eyebrow" style={{ color: '#94a3b8' }}>Treasure Rush</div>
-            <div style={{ fontSize: 28, fontWeight: 900, color: '#FFB800', letterSpacing: '0.1em' }}>{code}</div>
+            <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Treasure Rush</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--green)', letterSpacing: '0.1em' }}>{code}</div>
           </div>
           {live && (
             <div style={{ textAlign: 'right' }}>
-              <div className="eyebrow" style={{ color: snap?.frenzy ? '#FFB800' : '#94a3b8' }}>
+              <div className="eyebrow" style={{ color: snap?.frenzy ? 'var(--orange)' : 'var(--text-3)' }}>
                 {snap?.phase === 'headstart' ? 'Head start' : snap?.frenzy ? 'Frenzy' : 'Time left'}
               </div>
               <div className="num" style={{ fontSize: 44, fontWeight: 900 }}>{fmtTime(timeLeft)}</div>
@@ -172,12 +172,12 @@ export function TV({ code }: { code: string }) {
         {live && snap && snap.phase === 'playing' && (
           <div style={{ display: 'flex', gap: 10 }}>
             <div className="card" style={{ flex: 1, padding: 12 }}>
-              <div className="eyebrow" style={{ color: '#94a3b8' }}>Next ping</div>
-              <div className="num" style={{ fontSize: 26, fontWeight: 900, color: '#a78bfa' }}>{fmtTime(snap.nextPingAt - now)}</div>
+              <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Next ping</div>
+              <div className="num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--purple-edge)' }}>{fmtTime(snap.nextPingAt - now)}</div>
             </div>
             <div className="card" style={{ flex: 1, padding: 12 }}>
-              <div className="eyebrow" style={{ color: '#94a3b8' }}>Zone</div>
-              <div className="num" style={{ fontSize: 26, fontWeight: 900, color: '#38bdf8' }}>{Math.round(snap.zone?.radius ?? 0)} m</div>
+              <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Zone</div>
+              <div className="num" style={{ fontSize: 26, fontWeight: 900, color: 'var(--blue)' }}>{Math.round(snap.zone?.radius ?? 0)} m</div>
             </div>
           </div>
         )}
@@ -189,7 +189,7 @@ export function TV({ code }: { code: string }) {
               const active = hunters ? 0 : t.members.filter((m) => runnerState(m.id)?.status !== 'eliminated').length;
               return (
                 <div key={t.role} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div className="eyebrow" style={{ color: hunters ? '#fda4af' : '#FFB800', display: 'flex', justifyContent: 'space-between' }}>
+                  <div className="eyebrow" style={{ color: hunters ? 'var(--red)' : 'var(--green-ink)', display: 'flex', justifyContent: 'space-between' }}>
                     <span>
                       {hunters ? '👹 Hunters' : '💰 Runners'}
                       {winner ? ' · WIN' : ''}
@@ -210,8 +210,8 @@ export function TV({ code }: { code: string }) {
                       const st = hunters ? undefined : runnerState(m.id);
                       const out = !results && st?.status === 'eliminated';
                       return (
-                        <motion.div key={m.id} layout transition={spring} initial={{ opacity: 0, x: 30 }} animate={{ opacity: out ? 0.45 : 1, x: 0 }} className="player-row" style={{ background: hunters ? 'rgba(244,63,94,0.15)' : undefined, borderColor: hunters ? '#9f1239' : undefined }}>
-                          <Avatar name={m.name} color={hunters ? '#F43F5E' : m.color} size={36} />
+                        <motion.div key={m.id} layout transition={spring} initial={{ opacity: 0, x: 30 }} animate={{ opacity: out ? 0.45 : 1, x: 0 }} className="player-row" style={{ background: hunters ? 'var(--red-soft)' : undefined, borderColor: hunters ? 'var(--red)' : undefined }}>
+                          <Avatar name={m.name} color={hunters ? 'var(--red)' : m.color} size={36} />
                           <span style={{ flex: 1, fontWeight: 800, textDecoration: out ? 'line-through' : undefined }}>{m.name}</span>
                           {hunters ? (
                             <span className="num" style={{ fontWeight: 900, fontSize: 20 }}>🎯 {m.catches}</span>
@@ -231,13 +231,13 @@ export function TV({ code }: { code: string }) {
             })}
           </div>
         )}
-        {!isHeist && <div className="eyebrow" style={{ color: '#94a3b8' }}>Leaderboard</div>}
+        {!isHeist && <div className="eyebrow" style={{ color: 'var(--text-3)' }}>Leaderboard</div>}
         {!isHeist && <div style={{ display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
           <AnimatePresence>
             {board.map((p, i) => (
-              <motion.div key={p.id} layout transition={spring} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} className="player-row" style={{ background: p.role === 'hunter' ? 'rgba(244,63,94,0.15)' : undefined, borderColor: p.role === 'hunter' ? '#9f1239' : undefined }}>
-                <span style={{ fontWeight: 900, width: 24, color: i === 0 ? '#FFB800' : '#94a3b8' }}>{i + 1}</span>
-                <Avatar name={p.name} color={p.role === 'hunter' ? '#F43F5E' : p.color} size={36} />
+              <motion.div key={p.id} layout transition={spring} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} className="player-row" style={{ background: p.role === 'hunter' ? 'var(--red-soft)' : undefined, borderColor: p.role === 'hunter' ? 'var(--red)' : undefined }}>
+                <span style={{ fontWeight: 900, width: 24, color: i === 0 ? 'var(--yellow-edge)' : 'var(--text-3)' }}>{i + 1}</span>
+                <Avatar name={p.name} color={p.role === 'hunter' ? 'var(--red)' : p.color} size={36} />
                 <span style={{ flex: 1, fontWeight: 800 }}>
                   {p.name}
                   {p.role === 'hunter' && live ? ' 👹' : ''}

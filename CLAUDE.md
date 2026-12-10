@@ -8,7 +8,8 @@ Read this first. It is the entry point for any agent working on this repo. The f
 A real-world GPS chase game for phones, built for a fitness hackathon. **Runners** walk around a park
 collecting treasure and bank it at **Vaults**. One player is the **Hunter**: they see Runners only on a
 location **ping** every 60 s and tag them in real life to steal their loot. The zone shrinks three times,
-and the last minute is a double-points **Frenzy**. Every match ends with workout stats (distance, sprints,
+and the last minute is a double-points **Frenzy**. A second game, **Heist**, is a team mode: Runners crack
+a vault and carry the bag to a hidden bank, Hunters eliminate them (`docs/game-rules.md`, "Heist mode"). Every match ends with workout stats (distance, sprints,
 top speed, kcal), XP, a daily streak and daily quests.
 
 - **Live:** https://treasure-rush.tr-server.workers.dev (one Cloudflare Worker serves the app and the game server)
@@ -37,9 +38,11 @@ by relative path (`../../shared/src/...`). `shared` has no build step.
 |---|---|
 | `npm install` | Install all workspaces |
 | `npm run dev` | Game server on :8787 (wrangler dev) + app on :5173 (vite) |
-| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 40 tests, all must pass |
+| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 57 tests, all must pass |
 | `npm run sim -- http://127.0.0.1:8787 4 0.25` | Bot match: N bot runners + bot hunter, timeScale 0.25. Prints results, asserts fog of war |
+| `npm run sim -- http://127.0.0.1:8787 4 0.2 heist 1` | Same in Heist mode (5 bots, 1 Hunter): cracks, bags, reboots, heist fog checks, prints the winner |
 | `npm run shots` | Headless Edge plays a full match with 3 phones + TV view, writes `screenshots/*.png` (needs `npm run dev`) |
+| `npx tsx scripts/heist-shots.ts` | Scripted Heist (3 phones + TV), writes `screenshots/heist-*.png` (needs `npm run dev`) |
 | `cd app && npx tsc -p tsconfig.app.json --noEmit` | App type check (the server has no tsconfig; use `npx wrangler deploy --dry-run --outdir <tmp>` in `server/` to check it bundles) |
 | `npm run deploy` | Build the app, then `wrangler deploy` (needs `npx wrangler login` once) |
 
@@ -49,7 +52,8 @@ by relative path (`../../shared/src/...`). `shared` has no build step.
    Pickups, banking, tags, scores and timers are all decided in `shared/src/engine.ts` on the server.
 2. **Fog of war is enforced on the server.** `Match.viewFor(playerId)` builds a per-role snapshot, and
    `GameRoom.shouldReceive` filters events. A Runner must never receive the Hunter's exact position
-   (except during a camping reveal or that Runner's own Spyglass). The Hunter must not get a public treasure's position before
+   (except during a camping reveal or that Runner's own Spyglass). In Heist, Hunters (and the TV) must not get the
+   bank, a vault before its crack alert, or the reboot point before a reboot alert. The Hunter must not get a public treasure's position before
    `revealAt`, and must not get other Runners' `collected` events (they would leak positions). Runners see each
    other live (`runnersLive`); the Hunter and the TV view must not. Runners must not be able to tell the
    Hunter's Bait from real gold.

@@ -1,6 +1,9 @@
 import { motion } from 'motion/react';
 import { HUNTER_POWER_UPS, POWER_UPS, RULES as R } from '@shared/config';
+import type { GameKind } from '@shared/types';
+import type { PowerUp } from '@shared/config';
 import { POWER_INFO } from '../lib/powerups';
+import { HEIST_POWER_LIST, HEIST_RULES } from './HeistRules';
 
 const RULES: { icon: string; title: string; body: string }[] = [
   { icon: '🏃', title: 'Runners collect', body: 'Walk within ~15 m of a coin to grab it. Bronze 10 · Silver 25 · Gold 50. Mystery boxes hide power-ups.' },
@@ -16,16 +19,24 @@ const RULES: { icon: string; title: string; body: string }[] = [
   { icon: '🔥', title: 'Frenzy', body: 'The final minute: double treasure, pings every 30 s. Most points wins — banked loot plus half your bag.' },
 ];
 
-export function RulesSheet({ onClose }: { onClose: () => void }) {
+export function RulesSheet({ onClose, game = 'classic' }: { onClose: () => void; game?: GameKind }) {
+  const heist = game === 'heist';
+  const rows = heist ? HEIST_RULES : RULES;
+  const groups = heist
+    ? [{ title: 'Starting power-ups (one each)', list: HEIST_POWER_LIST }]
+    : [
+        { title: 'Runner power-ups', list: POWER_UPS },
+        { title: 'Hunter power-ups', list: HUNTER_POWER_UPS },
+      ];
   const spring = { type: 'spring' as const, stiffness: 420, damping: 34 };
   return (
     <>
       <motion.div className="overlay" style={{ background: 'rgba(15,23,42,0.5)' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
       <motion.div className="sheet glass" style={{ maxHeight: '86vh', overflowY: 'auto' }} initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={spring}>
         <div className="grab" />
-        <h2 className="title-l" style={{ marginBottom: 12 }}>How to play</h2>
+        <h2 className="title-l" style={{ marginBottom: 12 }}>{heist ? 'How to play: Heist' : 'How to play'}</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {RULES.map((r, i) => (
+          {rows.map((r, i) => (
             <motion.div key={r.title} style={{ display: 'flex', gap: 12 }} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.05 * i }}>
               <div className="quest-icon" style={{ background: 'rgba(255,255,255,0.1)' }}>{r.icon}</div>
               <div>
@@ -34,16 +45,13 @@ export function RulesSheet({ onClose }: { onClose: () => void }) {
               </div>
             </motion.div>
           ))}
-          {[
-            { title: 'Runner power-ups', list: POWER_UPS },
-            { title: 'Hunter power-ups', list: HUNTER_POWER_UPS },
-          ].map((g) => (
+          {groups.map((g) => (
             <div key={g.title}>
               <div style={{ fontWeight: 900, marginBottom: 6 }}>{g.title}</div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {g.list.map((pu) => (
+                {(g.list as readonly PowerUp[]).map((pu) => (
                   <div key={pu} className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
-                    {POWER_INFO[pu].icon} <b style={{ color: '#fff' }}>{POWER_INFO[pu].name}</b>: {POWER_INFO[pu].desc}
+                    {POWER_INFO[pu].icon} <b style={{ color: '#fff' }}>{POWER_INFO[pu].name}</b>: {heist && pu === 'barricade' ? `Draw a short line; a Hunter who crosses it is frozen for ${R.heist.barricadeFreezeS} s.` : POWER_INFO[pu].desc}
                   </div>
                 ))}
               </div>

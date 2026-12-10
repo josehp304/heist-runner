@@ -5,12 +5,36 @@ export type Role = 'runner' | 'hunter';
 export type Phase = 'lobby' | 'headstart' | 'playing' | 'ended';
 export type Mode = 'quick' | 'series' | 'practice';
 export type ArenaSize = 'small' | 'medium' | 'large';
+/** classic: everyone for themselves, treasure and Vaults. heist: Runner team vs Hunter team. */
+export type GameKind = 'classic' | 'heist';
+export type RunnerStatus = 'active' | 'eliminated';
+export type HeistWinner = 'runners' | 'hunters';
+export type HeistEndReason = 'banked' | 'eliminated' | 'time' | 'noVaults';
 
 export interface Settings {
   size: ArenaSize;
   mode: Mode;
   /** 1 = real match. Smaller values compress every timer (tests, demos). */
   timeScale: number;
+  game: GameKind;
+  /** Heist: how many Hunters (the rest are Runners) */
+  hunters: number;
+}
+
+/**
+ * Heist state as one player may see it. Runners see every objective. Hunters and the TV see a vault only
+ * after a crack alert, the reboot point only after a reboot alert, and never the bank.
+ */
+export interface HeistView {
+  vaults: { id: string; pos: LatLng; state: 'ready' | 'cracking' | 'cracked' | 'closed'; crackEndsAt: number | null }[];
+  bank: LatLng | null;
+  reboot: { pos: LatLng; revealed: boolean; endsAt: number | null } | null;
+  /** a carried bag is at its carrier's live position (Hunters see carriers live) */
+  bags: { id: string; pos: LatLng; carrierId: string | null }[];
+  runners: { id: string; status: RunnerStatus; rebooted: boolean; carrying: boolean }[];
+  /** what I am holding right now */
+  myAction: { kind: 'crack' | 'reboot'; endsAt: number } | null;
+  winner: HeistWinner | null;
 }
 
 export interface Treasure {
@@ -125,6 +149,7 @@ export interface Snapshot {
   baits: { id: string; kind: TreasureKind; pos: LatLng; expiresAt: number }[];
   /** Hunter-only: the current Hunter crate */
   hunterCrate: { id: string; pos: LatLng } | null;
+  heist: HeistView | null;
   redCircles: { hunterId: string; center: LatLng; radius: number }[];
   huntersExact: { id: string; pos: LatLng }[]; // own pos for hunter, or camping reveal for runners
   outsideRunners: { id: string; pos: LatLng }[]; // hunter-only
@@ -151,12 +176,19 @@ export type GameEvent =
   | { type: 'heartbeat'; playerId: string; on: boolean }
   | { type: 'reveal'; hunterId: string }
   | { type: 'barricade'; ownerId: string }
-  | { type: 'barricadeHit'; playerId: string; ownerId: string; penalty: number }
+  | { type: 'barricadeHit'; playerId: string; ownerId: string; penalty: number; frozenS?: number }
   | { type: 'flared'; runnerId: string; byId: string }
   | { type: 'baited'; runnerId: string }
   | { type: 'jammed'; byId: string }
   | { type: 'lockdown'; vaultId: string }
   | { type: 'tracked'; runnerId: string }
+  | { type: 'heistAlert'; kind: 'crack' | 'reboot'; pos: LatLng }
+  | { type: 'heistCracked'; vaultId: string; byId: string }
+  | { type: 'heistCancelled'; playerId: string; kind: 'crack' | 'reboot' }
+  | { type: 'bagPicked'; runnerId: string }
+  | { type: 'eliminated'; runnerId: string; hunterId: string; droppedBag: boolean }
+  | { type: 'rebooted'; runnerId: string; byId: string }
+  | { type: 'heistEnd'; winner: HeistWinner; reason: HeistEndReason }
   | { type: 'phase'; phase: Phase }
   | { type: 'error'; playerId: string; message: string };
 
@@ -174,11 +206,16 @@ export interface ResultRow {
   tagsTaken: number;
   tagsMade: number;
   awards: string[];
+  /** Heist only */
+  cracks?: number;
+  bagsBanked?: number;
+  reboots?: number;
 }
 
 export interface Results {
   round: number;
   rows: ResultRow[];
+  heist?: { winner: HeistWinner; reason: HeistEndReason; vaultsCracked: number; bagsBanked: number; reboots: number };
 }
 
 /* ---------- wire protocol ---------- */
@@ -192,6 +229,7 @@ export type ClientMsg =
   | { t: 'tag'; target: string }
   | { t: 'ability'; ability: 'scan' | 'silent' }
   | { t: 'powerup'; target?: string; points?: LatLng[] }
+  | { t: 'heist'; action: 'crack' | 'reboot' }
   | { t: 'rematch' }
   | { t: 'sync'; clientTs: number };
 

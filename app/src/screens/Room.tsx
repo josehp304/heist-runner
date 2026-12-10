@@ -50,7 +50,12 @@ export function Room({
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
   }, []);
 
-  const send = useCallback((m: ClientMsg) => sock.current?.send(m), []);
+  /** when I last asked to crack/reboot: tells my own heist alert apart from a nearby teammate's */
+  const heistAskedAt = useRef(0);
+  const send = useCallback((m: ClientMsg) => {
+    if (m.t === 'heist') heistAskedAt.current = Date.now();
+    sock.current?.send(m);
+  }, []);
   if (import.meta.env.DEV) (window as unknown as { __trSend: typeof send }).__trSend = send; // dev/test hook
 
   /* ---------- socket ---------- */
@@ -165,7 +170,7 @@ export function Room({
       case 'ping':
         sfx.ping();
         haptic('double');
-        toast(s?.me?.role === 'hunter' ? '📡 Ping! Runners revealed' : '📡 Ping! Everyone can see you', 'violet', 2000);
+        toast(s?.me?.role === 'hunter' ? '📡 Ping! Runners revealed' : s?.heist ? '📡 Ping! The Hunters can see you' : '📡 Ping! Everyone can see you', 'violet', 2000);
         break;
       case 'zoneNext':
         sfx.zoneWarn();
@@ -193,6 +198,20 @@ export function Room({
         }
         break;
       case 'barricadeHit':
+        if (e.frozenS) {
+          // Heist: a barricade freezes the Hunter who crosses it instead of costing points
+          if (e.playerId === meId) {
+            sfx.tagged();
+            haptic('heavy');
+            setShake((x) => x + 1);
+            toast(`🚧 You hit ${name(e.ownerId)}'s barricade — frozen for ${e.frozenS} s!`, 'red', 4000);
+          } else if (e.ownerId === meId) {
+            sfx.tagMade();
+            haptic('success');
+            toast(`🚧 ${name(e.playerId)} is frozen for ${e.frozenS} s by your barricade!`, 'gold', 3500);
+          }
+          break;
+        }
         if (e.playerId === meId) {
           sfx.tagged();
           haptic('heavy');
@@ -244,6 +263,116 @@ export function Room({
       case 'reveal':
         toast(`👹 ${name(e.hunterId)} camped a Vault — revealed for 10 s!`, 'red', 3500);
         break;
+      /* ---------- Heist ---------- */
+      case 'heistAlert': {
+        const hunter = s?.me?.role === 'hunter';
+        const mine = !hunter && Date.now() - heistAskedAt.current < 3000;
+        if (hunter) {
+          sfx.zoneWarn();
+          haptic('double');
+          toast(e.kind === 'crack' ? "🚨 Vault being cracked — it's on your map!" : "🚨 Reboot started — it's on your map!", 'violet', 3500);
+        } else if (mine) {
+          sfx.powerup();
+          haptic('light');
+          toast(
+            e.kind === 'crack'
+              ? `🔓 Cracking… stay inside for ${RULES.heist.crackS} s. The Hunters know!`
+              : `🔁 Rebooting… stay inside for ${RULES.heist.rebootS} s. The Hunters know!`,
+            'violet',
+            3500,
+          );
+        } else {
+          sfx.ping();
+          toast(e.kind === 'crack' ? '🔓 A teammate is cracking a vault' : '🔁 A teammate is rebooting someone', 'violet', 3000);
+        }
+        break;
+      }
+      case 'heistCracked':
+        if (e.byId === meId) {
+          sfx.bank();
+          haptic('success');
+          toast('💰 Vault cracked! Grab the bag', 'mint', 3500);
+        } else if (s?.me?.role === 'hunter') {
+          sfx.zoneWarn();
+          toast('💰 A vault was cracked — stop the bag!', 'red', 3500);
+        } else {
+          sfx.collect(true);
+          toast(`💰 ${name(e.byId)} cracked a vault! Grab the bag`, 'mint', 3500);
+        }
+        break;
+      case 'heistCancelled':
+        if (e.playerId !== meId) break;
+        sfx.error();
+        haptic('heavy');
+        toast(e.kind === 'crack' ? 'Crack cancelled — you left the vault' : 'Reboot cancelled — you left the reboot point', 'red', 3000);
+        break;
+      case 'bagPicked':
+        if (e.runnerId === meId) {
+          sfx.collect(true);
+          haptic('success');
+          setBagBump((x) => x + 1); // the Game screen shows a persistent "you have the bag" banner
+        } else if (s?.me?.role === 'hunter') {
+          sfx.zoneWarn();
+          haptic('double');
+          toast(`👜 ${name(e.runnerId)} has the bag — they're on your map!`, 'red', 3500);
+        } else {
+          sfx.collect(false);
+          toast(`👜 ${name(e.runnerId)} has the bag — cover them!`, 'gold', 3500);
+        }
+        break;
+      case 'eliminated': {
+        const bag = e.droppedBag ? ' The bag is down!' : '';
+        if (e.runnerId === meId) {
+          sfx.tagged();
+          haptic('heavy');
+          setShake((x) => x + 1);
+          const usedReboot = !!s?.heist?.runners.find((r) => r.id === meId)?.rebooted;
+          toast(usedReboot ? `You're out! Cheer on your team.${bag}` : `You're out! A teammate can reboot you.${bag}`, 'red', 4500);
+        } else if (e.hunterId === meId) {
+          sfx.tagMade();
+          haptic('success');
+          toast(`🎯 Caught ${name(e.runnerId)}! +${RULES.heist.score.catch}${bag}`, 'gold', 3500);
+        } else if (s?.me?.role === 'hunter') {
+          sfx.tagMade();
+          toast(`🎯 ${name(e.hunterId)} caught ${name(e.runnerId)}!${bag}`, 'gold', 3000);
+        } else {
+          sfx.zoneWarn();
+          haptic('double');
+          toast(`😱 ${name(e.runnerId)} was caught!${bag}`, 'red', 3500);
+        }
+        break;
+      }
+      case 'rebooted':
+        if (e.runnerId === meId) {
+          sfx.powerup();
+          haptic('success');
+          toast(`🔁 You're back in! Shielded for ${RULES.heist.rebootShieldS} s`, 'mint', 4000);
+        } else if (e.byId === meId) {
+          sfx.bank();
+          haptic('success');
+          toast(`🔁 You rebooted ${name(e.runnerId)}! +${RULES.heist.score.reboot}`, 'mint', 3500);
+        } else if (s?.me?.role === 'hunter') {
+          sfx.zoneWarn();
+          toast(`🔁 ${name(e.runnerId)} is back in the game`, 'red', 3000);
+        } else {
+          sfx.powerup();
+          toast(`🔁 ${name(e.runnerId)} is back in!`, 'mint', 3000);
+        }
+        break;
+      case 'heistEnd': {
+        const myTeam = s?.me?.role === 'hunter' ? 'hunters' : 'runners';
+        const won = e.winner === myTeam;
+        const why = { banked: 'The bag was banked!', eliminated: 'Every Runner was caught!', time: 'Time is up!', noVaults: 'No vaults left to crack!' }[e.reason];
+        if (won) {
+          sfx.win();
+          haptic('success');
+        } else {
+          sfx.tagged();
+          haptic('heavy');
+        }
+        toast(`${e.winner === 'runners' ? '💰 RUNNERS WIN' : '👹 HUNTERS WIN'} — ${why}`, won ? 'mint' : 'red', 5000);
+        break;
+      }
       case 'phase':
         if (e.phase === 'playing') {
           sfx.countdown(true);

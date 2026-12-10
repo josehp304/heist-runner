@@ -222,6 +222,9 @@ export class GameRoom extends DurableObject<Env> {
         err = this.match.start(pid, now);
         if (!err) this.startLoop();
         break;
+      case 'heist':
+        err = this.match.heistAction(pid, msg.action === 'reboot' ? 'reboot' : 'crack', now);
+        break;
       case 'rematch':
         // back to lobby for everyone; host starts the next round
         if (this.match.phase === 'ended' && pid === this.match.hostId) {
@@ -311,9 +314,18 @@ export class GameRoom extends DurableObject<Env> {
       for (const ws of sockets) {
         const pid = (ws.deserializeAttachment() as Attachment | null)?.playerId;
         if (!pid) continue;
-        if (this.shouldReceive(e, pid)) this.send(ws, { t: 'ev', e });
+        if (this.shouldReceive(e, pid)) this.send(ws, { t: 'ev', e: this.redact(e, pid) });
       }
     }
+  }
+
+  /**
+   * Hunters and spectators learn THAT a vault was cracked or a Runner rebooted, not WHO did it: the doer is
+   * standing at a known objective right now, so their name would point the Hunters at them.
+   */
+  private redact(e: GameEvent, pid: string): GameEvent {
+    if ((e.type === 'heistCracked' || e.type === 'rebooted') && this.match.players.get(pid)?.role !== 'runner') return { ...e, byId: '' };
+    return e;
   }
 
   private shouldReceive(e: GameEvent, pid: string): boolean {
@@ -338,6 +350,10 @@ export class GameRoom extends DurableObject<Env> {
         return e.runnerId === pid || role === 'hunter';
       case 'jammed':
         return e.byId === pid || role === 'hunter';
+      case 'heistCancelled':
+        return e.playerId === pid;
+      // heistAlert carries an objective position on purpose: a crack or reboot alerts everyone.
+      // heistCracked, bagPicked, eliminated, rebooted, heistEnd carry no position: everyone.
       default:
         return true;
     }

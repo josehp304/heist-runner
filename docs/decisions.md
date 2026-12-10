@@ -26,6 +26,16 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
 | **Lockdown lets the Hunter pick the Vault** | "Nearest Vault to the Hunter" would leak the Hunter's position | Nearest Vault |
 | **Barricade hits are told only to the victim and the owner, never the feed** | The feed goes to everyone; a hit pins the victim to a known line | Public feed line |
 | **Spyglass is a second exception to "Runners never get the Hunter's position"** | The user asked for all suggested power-ups; it is short (8 s), personal, and from a random box | No Spyglass |
+| **Heist is a separate game mode** (`settings.game`, added 2026-12-10), not a change to Classic | Classic stays exactly as it was and remains the fallback if Heist plays badly outdoors; every Heist branch in the engine and UI is keyed on `heist` being set | Replacing Classic with team play |
+| **Heist: one bag banked wins the round** | Keeps a round short and readable: one clear goal for the team, one clear target for the Hunters | Points race across several bags |
+| **Heist: one shared bank inside the final circle, never shown to Hunters** | The bank must stay reachable to the very end; hiding it means Hunters must read carriers and alerts instead of camping the finish | Several banks; a bank visible to everyone (Hunters would just camp it) |
+| **Heist: a reboot brings back one Runner (out longest), each Runner once** | Gives the team a comeback without making Runners immortal; the 10 s hold and its alert make it a risk | Unlimited reboots; timed respawns |
+| **Heist: vaults close one by one with the zone** | Forces the team to commit early and moves the action; vault k sits outside circle k+1 | All vaults open the whole match |
+| **Heist: early `noVaults` end** | Once no vault can be cracked and no bag exists, the Runners cannot win; waiting out the clock would be dead time | Play on until time |
+| **Heist: Crack/Reboot alerts carry the objective's position** | The alert is the trade-off for acting: Hunters learn where the action is. It is the only event that reveals an objective, and only once started | Silent cracks (Hunters would have nothing to chase between pings) |
+| **Practice and Series are Classic-only** | Practice is a bot Hunter against a lone Runner (no team) and Series rotates one Hunter; Heist has host-picked fixed teams. Heist ignores `settings.mode` | Heist bot Hunters |
+| **Barricades freeze Hunters in a heist (15 s), never Runners** | No points exist in a heist, so a −1000 penalty means nothing; in a team game a barricade should only hurt the other team | Point penalty; slowing Runners too |
+| **Heist Hunter replacement marks the absent Hunter as out** | The replacement leaves the Runner team; the missing player joins it as eliminated (a teammate can reboot them) so an absent phone does not count as an active Runner | Absent Hunter returns as an active Runner |
 | **Tertiary roads count as walkable** | Many quiet streets in India are tagged tertiary; sidewalks are often not mapped separately | Paths-only (too sparse in many neighbourhoods) |
 
 ## History
@@ -45,8 +55,16 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
   Vault 1 is now always placed inside the final circle and Vault 2 inside the second-to-last, with a test over 40
   seeds × 3 sizes. (2) The Hunter's bottom bar overflowed on a 390 px screen (Tag button cut off) after an
   earlier label fix; Points and Rank are now one stat ("Rank #N" as the label).
+- **2026-12-10 night (~22:45–00:30 IST):** Heist mode (team play: crack a vault, bank the bag, eliminate and reboot) added
+  as a second game next to Classic. 12 engine tests (54 in all); `scripts/sim.ts` gained a `heist` run with
+  objective fog checks.
 
 ## Known issues and limits
+
+- **Heist is untested outdoors.** Crack/reboot 10 s, 20 m objectives, 3 vaults and the score values are first
+  guesses. In bot matches the Hunter usually wins early because bots start next to each other.
+- **Heist: an eliminated Runner who is outside the zone still appears in the Hunter's `outsideRunners`**
+  (harmless but noisy; `viewFor` could skip eliminated Runners there).
 
 - **Barricades are only 10–15 m long**, so at the default map zoom the line is a few pixels; the app draws a
   fixed-size striped bar turned to the line's direction on top of the true-scale line. A barricade owner learns

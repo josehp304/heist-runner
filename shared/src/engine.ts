@@ -1,4 +1,4 @@
-import { RULES, POWER_UPS, HUNTER_POWER_UPS, kcalFromMeters, type PowerUp, type TreasureKind } from './config';
+import { RULES, POWER_UPS, HUNTER_POWER_UPS, HEIST_POWER_UPS, kcalFromMeters, type PowerUp, type TreasureKind } from './config';
 import {
   bearing,
   distance,
@@ -14,6 +14,10 @@ import {
 import type {
   Barricade,
   FeedItem,
+  HeistEndReason,
+  HeistView,
+  HeistWinner,
+  RunnerStatus,
   GameEvent,
   Phase,
   PlayerPublic,
@@ -75,6 +79,15 @@ interface Player {
   /** barricade penalties not yet shown in the public score (a sudden −1000 would reveal where they are) */
   penaltyHidden: number;
 
+  // heist
+  status: RunnerStatus;
+  /** already brought back once (each Runner can be rebooted only once per match) */
+  rebooted: boolean;
+  eliminatedAt: number;
+  cracks: number;
+  bagsBanked: number;
+  reboots: number;
+
   vaultId: string | null;
   vaultEnteredAt: number;
   vaultBlockedUntil: number;
@@ -111,6 +124,25 @@ interface BarricadeState extends Barricade {
 interface Bait extends Treasure {
   ownerId: string;
   expiresAt: number;
+}
+
+interface HeistVault {
+  id: string;
+  pos: LatLng;
+  /** Hunters (and the TV) see it once a crack has started here */
+  revealed: boolean;
+  cracked: boolean;
+  crackerId: string | null;
+  crackStartedAt: number;
+}
+
+interface HeistState {
+  vaults: HeistVault[];
+  bank: LatLng;
+  reboot: { pos: LatLng; revealed: boolean; userId: string | null; startedAt: number };
+  bags: { id: string; vaultId: string; pos: LatLng; carrierId: string | null }[];
+  winner: HeistWinner | null;
+  reason: HeistEndReason | null;
 }
 
 interface PublicTreasure {
@@ -150,7 +182,7 @@ export interface EngineOptions {
 
 export class Match {
   phase: Phase = 'lobby';
-  settings: Settings = { size: 'medium', mode: 'quick', timeScale: 1 };
+  settings: Settings = { size: 'medium', mode: 'quick', timeScale: 1, game: 'classic', hunters: 1 };
   hostId: string | null = null;
   /** Public walkable points around the host (from OpenStreetMap). Not part of toJSON: the server stores them separately. */
   paths: LatLng[] = [];
@@ -168,6 +200,8 @@ export class Match {
   baits: Bait[] = [];
   hunterCrate: { id: string; pos: LatLng } | null = null;
   nextCrateAt = 0;
+  /** Heist mode state (null in Classic) */
+  heist: HeistState | null = null;
 
   origin: LatLng | null = null;
   zoneStages: { startAt: number; endAt: number; from: Zone; to: Zone; warned: boolean; done: boolean }[] = [];
@@ -280,6 +314,12 @@ export class Match {
       exposedWhy: 'flare',
       jammedUntil: 0,
       penaltyHidden: 0,
+      status: 'active',
+      rebooted: false,
+      eliminatedAt: 0,
+      cracks: 0,
+      bagsBanked: 0,
+      reboots: 0,
       vaultId: null,
       vaultEnteredAt: 0,
       vaultBlockedUntil: 0,
@@ -323,6 +363,12 @@ export class Match {
     if (s.size && s.size in RULES.zoneRadii) this.settings.size = s.size;
     if (s.mode && ['quick', 'series', 'practice'].includes(s.mode)) this.settings.mode = s.mode;
     if (typeof s.timeScale === 'number' && s.timeScale >= 0.02 && s.timeScale <= 1) this.settings.timeScale = s.timeScale;
+    if (s.game === 'classic' || s.game === 'heist') this.settings.game = s.game;
+    if (typeof s.hunters === 'number' && Number.isInteger(s.hunters) && s.hunters >= RULES.heist.minHunters && s.hunters <= 11) this.settings.hunters = s.hunters;
+  }
+
+  get isHeist() {
+    return this.settings.game === 'heist';
   }
 
   /* ---------------- start ---------------- */
@@ -338,13 +384,20 @@ export class Match {
     for (const p of [...this.players.values()]) if (!p.connected) this.players.delete(p.id);
 
     const humans = [...this.players.values()].sort((a, b) => a.joinOrder - b.joinOrder);
-    const practice = this.settings.mode === 'practice';
+    const heist = this.settings.game === 'heist';
+    const practice = !heist && this.settings.mode === 'practice';
+    if (heist && humans.length < 2) return 'Heist needs at least 2 players';
     if (!practice && humans.length < 2) return 'Need at least 2 players (or use Practice)';
 
     this.round++;
     for (const p of humans) this.resetForRound(p);
 
-    if (practice) {
+    if (heist) {
+      // fixed teams: the host picks how many Hunters; at least one Runner always remains
+      const count = Math.max(RULES.heist.minHunters, Math.min(this.settings.hunters, humans.length - 1));
+      const order = humans.map((p) => ({ p, k: this.rng() })).sort((a, b) => a.k - b.k);
+      for (const [i, { p }] of order.entries()) p.role = i < count ? 'hunter' : 'runner';
+    } else if (practice) {
       for (const p of humans) p.role = 'runner';
       const bot = this.addPlayer('bot-hunter', 'Shade Bot', '#F43F5E', now);
       bot.bot = true;
@@ -402,9 +455,17 @@ export class Match {
       prev = to;
     }
 
-    this.spawnVaults();
     this.treasures = [];
-    this.refillTreasures(now);
+    if (heist) {
+      this.vaults = [];
+      this.spawnHeist();
+      // no treasure in a heist, so every Runner starts with one team-friendly power-up
+      for (const r of this.runners) r.powerUp = HEIST_POWER_UPS[Math.floor(this.rng() * HEIST_POWER_UPS.length)];
+    } else {
+      this.heist = null;
+      this.spawnVaults();
+      this.refillTreasures(now);
+    }
 
     for (const h of this.hunters) {
       if (h.bot) {
@@ -419,7 +480,8 @@ export class Match {
     this.phase = 'headstart';
     this.emit({ type: 'phase', phase: 'headstart' });
     const hunterNames = this.hunters.map((h) => h.name).join(' & ');
-    this.log(now, 'info', `${hunterNames} is the Hunter. Runners, scatter!`);
+    if (heist) this.log(now, 'info', `Hunters: ${hunterNames}. Runners, crack a vault and bank the bag!`);
+    else this.log(now, 'info', `${hunterNames} is the Hunter. Runners, scatter!`);
     return null;
   }
 
@@ -449,6 +511,12 @@ export class Match {
       exposedWhy: 'flare',
       jammedUntil: 0,
       penaltyHidden: 0,
+      status: 'active',
+      rebooted: false,
+      eliminatedAt: 0,
+      cracks: 0,
+      bagsBanked: 0,
+      reboots: 0,
       vaultId: null,
       vaultEnteredAt: 0,
       vaultBlockedUntil: 0,
@@ -501,6 +569,207 @@ export class Match {
       }
       this.vaults.push({ id: this.id('v'), pos: best });
     }
+  }
+
+  /**
+   * Heist objectives. The shared bank and the reboot point sit inside the final circle, so they stay
+   * usable to the end. The three vaults close one by one as the zone shrinks: vault 1 lies inside the full
+   * arena but outside the first smaller circle, vault 2 inside the first but outside the second, vault 3
+   * inside the second but outside the final one. Public paths first, random points as the fallback.
+   */
+  private spawnHeist() {
+    const base = this.baseZone!;
+    const circles: Zone[] = [base, ...this.zoneStages.map((st) => st.to)];
+    const final = circles[circles.length - 1];
+    const inCircle = (z: Zone, f: number) => this.pickPath(z.center, z.radius * f) ?? randomPointInCircle(z.center, z.radius * f, this.rng);
+    const bank = inCircle(final, 0.6);
+    // the reboot point: far from the bank when the final circle allows it
+    let reboot = inCircle(final, 0.8);
+    for (let i = 0; i < 30 && distance(reboot, bank) < 30; i++) {
+      const c = inCircle(final, 0.8);
+      if (distance(c, bank) > distance(reboot, bank)) reboot = c;
+    }
+    const vaults: HeistVault[] = [];
+    for (let i = 0; i < RULES.heist.vaults; i++) {
+      const k = Math.min(i, circles.length - 2);
+      const outer = circles[k];
+      const inner = circles[k + 1];
+      const score = (p: LatLng) => {
+        // outside the next circle is what matters; then stay apart from the other objectives
+        const outside = distance(p, inner.center) - inner.radius;
+        const gap = Math.min(distance(p, bank), ...vaults.map((v) => distance(v.pos, p)));
+        return (outside > 10 ? 1000 : outside) + Math.min(gap, RULES.vaultMinGapM);
+      };
+      let best = inCircle(outer, 0.9);
+      for (let tries = 0; tries < 80; tries++) {
+        const c = inCircle(outer, 0.9);
+        if (score(c) > score(best)) best = c;
+      }
+      vaults.push({ id: this.id('hv'), pos: best, revealed: false, cracked: false, crackerId: null, crackStartedAt: 0 });
+    }
+    this.heist = {
+      vaults,
+      bank,
+      reboot: { pos: reboot, revealed: false, userId: null, startedAt: 0 },
+      bags: [],
+      winner: null,
+      reason: null,
+    };
+  }
+
+  /** A Runner starts cracking the vault they stand in, or starts a reboot at the reboot point. */
+  heistAction(id: string, action: 'crack' | 'reboot', now = Date.now()): string | null {
+    const H = this.heist;
+    const p = this.players.get(id);
+    if (!H) return 'Not a heist';
+    if (this.phase !== 'playing') return 'The heist has not started';
+    if (!p || p.role !== 'runner') return 'Runners only';
+    if (p.status !== 'active') return 'You are out — a teammate must reboot you';
+    if (!p.pos) return 'Waiting for GPS';
+    const R = RULES.heist.objectiveM;
+    if (H.vaults.some((v) => v.crackerId === p.id) || H.reboot.userId === p.id) return 'You are already holding';
+    if (action === 'crack') {
+      const v = H.vaults
+        .filter((x) => !x.cracked && distance(x.pos, p.pos!) <= R)
+        .sort((a, b) => distance(a.pos, p.pos!) - distance(b.pos, p.pos!))[0];
+      if (!v) return `Stand inside a vault (${R} m) to crack it`;
+      if (!this.inZone(v.pos, now)) return 'That vault is closed (outside the zone)';
+      if (v.crackerId) return `${this.players.get(v.crackerId)?.name ?? 'A teammate'} is already cracking it`;
+      v.crackerId = p.id;
+      v.crackStartedAt = now;
+      v.revealed = true;
+      this.emit({ type: 'heistAlert', kind: 'crack', pos: v.pos });
+      this.log(now, 'info', '🚨 A vault is being cracked!');
+      return null;
+    }
+    if (distance(H.reboot.pos, p.pos) > R) return `Stand inside the reboot point (${R} m)`;
+    if (!this.inZone(H.reboot.pos, now)) return 'The reboot point is outside the zone';
+    if (H.reboot.userId) return `${this.players.get(H.reboot.userId)?.name ?? 'A teammate'} is already rebooting`;
+    if (!this.rebootTarget()) return 'Nobody can be rebooted (each Runner only once)';
+    H.reboot.userId = p.id;
+    H.reboot.startedAt = now;
+    H.reboot.revealed = true;
+    this.emit({ type: 'heistAlert', kind: 'reboot', pos: H.reboot.pos });
+    this.log(now, 'info', '🚨 A Runner is being rebooted!');
+    return null;
+  }
+
+  /** The eliminated Runner who has waited longest and has not been rebooted yet. */
+  private rebootTarget(): Player | null {
+    // connected players first: reviving someone whose phone is gone would waste the team's reboot
+    return (
+      this.runners
+        .filter((r) => r.status === 'eliminated' && !r.rebooted)
+        .sort((a, b) => Number(b.connected) - Number(a.connected) || a.eliminatedAt - b.eliminatedAt)[0] ?? null
+    );
+  }
+
+  private activeRunners() {
+    return this.runners.filter((r) => r.status !== 'eliminated');
+  }
+
+  /** Where a caught carrier's bag lands: inside the zone, snapped to a nearby public path when there is one. */
+  private dropPoint(pos: LatLng, now: number): LatLng {
+    const z = this.zoneAt(now)!;
+    let p = pos;
+    const d = distance(p, z.center);
+    if (d > z.radius * 0.9) p = moveToward(z.center, p, z.radius * 0.9);
+    let best: LatLng | null = null;
+    for (const q of this.arenaPaths()) {
+      const dq = distance(q, p);
+      if (dq <= RULES.heist.dropSnapM && this.inZone(q, now) && (!best || dq < distance(best, p))) best = q;
+    }
+    return best ?? p;
+  }
+
+  private eliminate(r: Player, h: Player, now: number) {
+    const H = this.heist!;
+    r.status = 'eliminated';
+    r.eliminatedAt = now;
+    r.tagsTaken++;
+    r.shieldUntil = 0;
+    h.tagsMade++;
+    for (const v of H.vaults) if (v.crackerId === r.id) v.crackerId = null;
+    if (H.reboot.userId === r.id) H.reboot.userId = null;
+    const bag = H.bags.find((b) => b.carrierId === r.id);
+    if (bag) {
+      bag.carrierId = null;
+      bag.pos = this.dropPoint(r.pos ?? bag.pos, now);
+    }
+    this.emit({ type: 'eliminated', runnerId: r.id, hunterId: h.id, droppedBag: !!bag });
+    this.log(now, 'tag', `${h.name} caught ${r.name}${bag ? ' — the bag is down!' : ''}`);
+    if (this.activeRunners().length === 0) this.finish(now, 'hunters', 'eliminated');
+  }
+
+  /** Crack and reboot timers, bag pickups, banking and the early end. Runs every tick in a heist. */
+  private tickHeist(now: number) {
+    const H = this.heist!;
+    const R = RULES.heist.objectiveM;
+    for (const v of H.vaults) {
+      if (!v.crackerId) continue;
+      const c = this.players.get(v.crackerId);
+      if (!c || c.status !== 'active' || !c.pos || distance(c.pos, v.pos) > R || !this.inZone(v.pos, now)) {
+        v.crackerId = null;
+        if (c) this.emit({ type: 'heistCancelled', playerId: c.id, kind: 'crack' });
+        continue;
+      }
+      if (now - v.crackStartedAt >= this.s(RULES.heist.crackS)) {
+        v.cracked = true;
+        v.crackerId = null;
+        c.cracks++;
+        H.bags.push({ id: this.id('bag'), vaultId: v.id, pos: { ...v.pos }, carrierId: null });
+        this.emit({ type: 'heistCracked', vaultId: v.id, byId: c.id });
+        this.log(now, 'info', '💰 A vault was cracked! Grab the bag'); // the feed goes to Hunters too: no names
+      }
+    }
+    const rb = H.reboot;
+    if (rb.userId) {
+      const u = this.players.get(rb.userId);
+      const target = this.rebootTarget();
+      if (!u || u.status !== 'active' || !u.pos || distance(u.pos, rb.pos) > R || !target) {
+        rb.userId = null;
+        if (u) this.emit({ type: 'heistCancelled', playerId: u.id, kind: 'reboot' });
+      } else if (now - rb.startedAt >= this.s(RULES.heist.rebootS)) {
+        rb.userId = null;
+        target.status = 'active';
+        target.rebooted = true;
+        target.shieldUntil = now + this.s(RULES.heist.rebootShieldS);
+        u.reboots++;
+        this.emit({ type: 'rebooted', runnerId: target.id, byId: u.id });
+        this.log(now, 'info', `🔁 ${target.name} is back in the game!`);
+      }
+    }
+    // bags: pick up, follow the carrier, bank
+    for (const b of H.bags) {
+      if (b.carrierId) {
+        const c = this.players.get(b.carrierId);
+        if (!c || c.status !== 'active') {
+          b.carrierId = null;
+          continue;
+        }
+        if (c.pos) b.pos = { ...c.pos };
+        if (c.pos && distance(c.pos, H.bank) <= R) {
+          c.bagsBanked++;
+          this.log(now, 'bank', `🏦 ${c.name} banked the bag!`);
+          return this.finish(now, 'runners', 'banked');
+        }
+        continue;
+      }
+      const taker = this.activeRunners()
+        .filter((r) => r.pos && r.vehicleUntil <= now && !H.bags.some((x) => x.carrierId === r.id))
+        .filter((r) => distance(r.pos!, b.pos) <= this.pickupRadius(r, now))
+        .sort((x, y) => distance(x.pos!, b.pos) - distance(y.pos!, b.pos))[0];
+      if (taker) {
+        b.carrierId = taker.id;
+        b.pos = { ...taker.pos! };
+        this.emit({ type: 'bagPicked', runnerId: taker.id });
+        this.log(now, 'info', `👜 ${taker.name} has the bag — the Hunters can see them!`);
+      }
+    }
+    if (this.activeRunners().length === 0) return this.finish(now, 'hunters', 'eliminated');
+    // nothing left to win with: every vault is closed or cracked and no bag is in play
+    const crackable = H.vaults.some((v) => !v.cracked && this.inZone(v.pos, now));
+    if (!crackable && H.bags.length === 0) this.finish(now, 'hunters', 'noVaults');
   }
 
   /* ---------------- zone ---------------- */
@@ -666,8 +935,11 @@ export class Match {
     }
     if (this.phase === 'playing') {
       this.checkBarricades(p, now);
-      if (p.role === 'runner') this.checkPickups(p, now);
-      else this.checkCrate(p, now);
+      // Classic only: a heist has no treasure, crates or bait (bags are handled in tickHeist)
+      if (!this.heist) {
+        if (p.role === 'runner') this.checkPickups(p, now);
+        else this.checkCrate(p, now);
+      }
     }
     return true;
   }
@@ -682,6 +954,7 @@ export class Match {
     if (!p.pos || p.acc > RULES.barricadeMaxAccM) return;
     for (const b of this.barricades) {
       if (b.ownerId === p.id || b.expiresAt <= now || b.hit.includes(p.id)) continue;
+      if (this.heist && p.role !== 'hunter') continue; // team play: barricades only stop Hunters
       const d = sideOfLine(p.pos, b.a, b.b);
       if (Math.abs(d) < RULES.barricadeSideM) continue;
       const side = Math.sign(d);
@@ -698,6 +971,13 @@ export class Match {
       const crossed = st.pend.crossed || crossedNow;
       b.sides[p.id] = { side, pos: { ...p.pos } };
       if (!crossed) continue; // walked around the end
+      if (this.heist) {
+        // no points in a heist: the Hunter is frozen instead (cannot tag)
+        p.frozenUntil = Math.max(p.frozenUntil, now + this.s(RULES.heist.barricadeFreezeS));
+        b.hit.push(p.id);
+        this.emit({ type: 'barricadeHit', playerId: p.id, ownerId: b.ownerId, penalty: 0, frozenS: RULES.heist.barricadeFreezeS });
+        continue;
+      }
       const penalty = RULES.barricadePenalty;
       if (p.role === 'hunter') p.hunterPoints -= penalty;
       else p.banked -= penalty;
@@ -777,11 +1057,18 @@ export class Match {
     if (h.vehicleUntil > now) return 'Too fast — on foot only';
     if (!h.pos || !r.pos) return 'Waiting for GPS';
     if (!this.inZone(h.pos, now)) return 'You must be inside the zone to tag';
+    if (this.heist && r.status !== 'active') return `${r.name} is already out`;
     if (r.shieldUntil > now) return `${r.name} is shielded`;
+    if (this.heist) {
+      const d = distance(h.pos, r.pos);
+      if (d > RULES.tagRangeM) return this.tooFar(r, d);
+      this.eliminate(r, h, now);
+      return null;
+    }
     if (r.retagUntil > now) return `${r.name} was tagged recently`;
     if (this.vaultProtected(r, now)) return `${r.name} is safe inside a Vault`;
     const d = distance(h.pos, r.pos);
-    if (d > RULES.tagRangeM) return `${r.name} is ${Math.round(d)} m away — get closer`;
+    if (d > RULES.tagRangeM) return this.tooFar(r, d);
 
     const isLeader = this.leaderId() === r.id;
     const stolen = Math.floor(r.carried * RULES.tagStealFraction);
@@ -796,6 +1083,11 @@ export class Match {
     this.emit({ type: 'tagged', hunterId: h.id, runnerId: r.id, stolen, bounty });
     this.log(now, 'tag', `${h.name} tagged ${r.name} (+${stolen + bounty + RULES.tagBonus})`);
     return null;
+  }
+
+  /** A refused tag only states the distance inside the tag list's range (otherwise it would be a position oracle). */
+  private tooFar(r: Player, d: number) {
+    return d <= RULES.tagRangeM * 2 ? `${r.name} is ${Math.round(d)} m away — get closer` : `${r.name} is too far away — get closer`;
   }
 
   private vaultProtected(r: Player, now: number) {
@@ -825,6 +1117,7 @@ export class Match {
     const p = this.players.get(id);
     if (!p || !p.powerUp) return 'No power-up';
     if (this.phase !== 'playing') return 'The hunt has not started';
+    if (p.status === 'eliminated') return 'You are out — a teammate must reboot you';
     const hunterPu = (HUNTER_POWER_UPS as PowerUp[]).includes(p.powerUp);
     if (hunterPu !== (p.role === 'hunter')) {
       p.powerUp = null; // left over from a role swap
@@ -940,14 +1233,35 @@ export class Match {
     if (this.phase === 'headstart' || this.phase === 'playing') {
       for (const h of this.hunters) {
         if (!h.bot && !h.connected && now - h.disconnectedAt > RULES.disconnectGraceS * 1000) {
-          const sub = this.runners.filter((r) => r.connected).sort((a, b) => a.banked + a.carried - (b.banked + b.carried))[0];
+          // in a heist the team carries on while another Hunter is still here
+          if (this.heist && this.hunters.some((x) => x !== h && (x.connected || x.bot))) continue;
+          const H = this.heist;
+          const busy = (r: Player) =>
+            H ? Number(H.bags.some((b) => b.carrierId === r.id) || H.vaults.some((v) => v.crackerId === r.id) || H.reboot.userId === r.id) : 0;
+          const sub = this.runners
+            .filter((r) => r.connected && r.status !== 'eliminated')
+            .sort((a, b) => busy(a) - busy(b) || a.banked + a.carried - (b.banked + b.carried))[0];
           if (sub) {
+            if (this.heist) {
+              // the new Hunter lets go of anything they held as a Runner
+              const H = this.heist;
+              for (const v of H.vaults) if (v.crackerId === sub.id) v.crackerId = null;
+              if (H.reboot.userId === sub.id) H.reboot.userId = null;
+              const bag = H.bags.find((b) => b.carrierId === sub.id);
+              if (bag) {
+                bag.carrierId = null;
+                bag.pos = this.dropPoint(sub.pos ?? bag.pos, now);
+              }
+              h.status = 'eliminated'; // the absent Hunter joins the Runners as out, until rebooted
+              h.eliminatedAt = now;
+            }
             h.role = 'runner';
             sub.role = 'hunter';
             h.powerUp = null;
             sub.powerUp = null;
             this.refreshRedCircle(sub, now);
             this.log(now, 'info', `${sub.name} is now the Hunter`);
+            if (this.heist && this.phase === 'playing' && this.activeRunners().length === 0) return this.finish(now, 'hunters', 'eliminated');
           }
         }
       }
@@ -978,19 +1292,22 @@ export class Match {
     }
     const zone = this.zoneAt(now)!;
 
+    if (this.heist) this.tickHeist(now);
+    if (this.phase !== 'playing') return; // the heist just ended
+
     // remove loot that fell outside the zone
     const before = this.treasures.length;
     this.treasures = this.treasures.filter((t) => distance(t.pos, zone.center) <= zone.radius);
     if (this.treasures.length !== before) this.refillTreasures(now);
 
-    // mystery boxes
-    if (now >= this.nextMysteryAt) {
+    // mystery boxes (Classic only: a heist has no treasure)
+    if (!this.heist && now >= this.nextMysteryAt) {
       this.nextMysteryAt = now + this.s(RULES.mysteryEveryS);
       this.treasures.push({ id: this.id('m'), kind: 'mystery', pos: this.spawnPoint(now), value: 0 });
     }
 
     // hunter crates (only while a human hunts: the bot does not use power-ups)
-    if (!this.hunterCrate && now >= this.nextCrateAt && this.hunters.some((h) => !h.bot)) {
+    if (!this.heist && !this.hunterCrate && now >= this.nextCrateAt && this.hunters.some((h) => !h.bot)) {
       this.hunterCrate = { id: this.id('c'), pos: this.spawnPoint(now) };
     }
     if (this.hunterCrate && distance(this.hunterCrate.pos, zone.center) > zone.radius) this.hunterCrate.pos = this.spawnPoint(now);
@@ -1066,7 +1383,7 @@ export class Match {
       }
 
       // heartbeat
-      const near = this.hunters.some((h) => h.pos && distance(h.pos, r.pos!) <= RULES.heartbeatM);
+      const near = r.status !== 'eliminated' && this.hunters.some((h) => h.pos && distance(h.pos, r.pos!) <= RULES.heartbeatM);
       if (near !== r.danger) {
         r.danger = near;
         this.emit({ type: 'heartbeat', playerId: r.id, on: near });
@@ -1110,7 +1427,7 @@ export class Match {
     const leader = this.leaderId();
     const positions: { id: string; pos: LatLng; leader: boolean }[] = [];
     for (const r of this.runners) {
-      if (!r.pos) continue;
+      if (!r.pos || r.status === 'eliminated') continue; // eliminated Runners are out of play
       if (r.trackedPings > 0) {
         // a Tracker beats Ghost and Decoy; their effects wait for a later ping
         r.trackedPings--;
@@ -1136,8 +1453,8 @@ export class Match {
     this.nextPingAt = now + this.s(every);
     this.emit({ type: 'ping', at: now });
 
-    // public treasure spawns with every ping
-    this.publicTreasure = {
+    // public treasure spawns with every ping (Classic only)
+    if (!this.heist) this.publicTreasure = {
       id: this.id('p'),
       pos: this.spawnPoint(now),
       spawnedAt: now,
@@ -1145,8 +1462,10 @@ export class Match {
       expiresAt: now + this.s(RULES.publicLifeS),
       hunterNotified: false,
     };
-    this.emit({ type: 'publicTreasure', forRole: 'runner' });
-    this.log(now, 'public', 'Public treasure spotted!');
+    if (!this.heist) {
+      this.emit({ type: 'publicTreasure', forRole: 'runner' });
+      this.log(now, 'public', 'Public treasure spotted!');
+    }
 
     // bot hunters head to the nearest pinged runner
     for (const h of this.hunters) {
@@ -1181,10 +1500,23 @@ export class Match {
     if (target && target.pos && distance(h.pos, target.pos) <= RULES.botTagM) this.tag(h.id, target.id, now);
   }
 
-  private finish(_now: number) {
+  private finish(_now: number, winner?: HeistWinner, reason?: HeistEndReason) {
     this.phase = 'ended';
+    const H = this.heist;
+    if (H) {
+      H.winner = winner ?? 'hunters';
+      H.reason = reason ?? 'time';
+      for (const v of H.vaults) v.crackerId = null;
+      H.reboot.userId = null;
+      this.emit({ type: 'heistEnd', winner: H.winner, reason: H.reason });
+    }
+    const pts = RULES.heist.score;
+    const heistScore = (p: Player) =>
+      p.role === 'hunter'
+        ? (H!.winner === 'hunters' ? pts.win : 0) + p.tagsMade * pts.catch
+        : (H!.winner === 'runners' ? pts.win : 0) + p.cracks * pts.crack + p.bagsBanked * pts.bank + p.reboots * pts.reboot;
     const rows: ResultRow[] = [...this.players.values()].map((p) => {
-      const score = p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked + p.carried * 0.5);
+      const score = H ? heistScore(p) : p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked + p.carried * 0.5);
       p.total += score;
       return {
         id: p.id,
@@ -1200,6 +1532,7 @@ export class Match {
         tagsTaken: p.tagsTaken,
         tagsMade: p.tagsMade,
         awards: [],
+        ...(H ? { cracks: p.cracks, bagsBanked: p.bagsBanked, reboots: p.reboots } : {}),
       };
     });
     rows.sort((a, b) => b.score - a.score || b.distanceM - a.distanceM);
@@ -1211,7 +1544,21 @@ export class Match {
     award('Ghost', (r) => [...r].filter((x) => x.role === 'runner').sort((a, b) => a.tagsTaken - b.tagsTaken || b.score - a.score)[0]);
     award('Apex Hunter', (r) => [...r].filter((x) => x.role === 'hunter').sort((a, b) => b.score - a.score)[0]);
     award('Marathoner', (r) => [...r].sort((a, b) => b.distanceM - a.distanceM)[0]);
-    this.results = { round: this.round, rows };
+    this.results = {
+      round: this.round,
+      rows,
+      ...(H
+        ? {
+            heist: {
+              winner: H.winner!,
+              reason: H.reason!,
+              vaultsCracked: H.vaults.filter((v) => v.cracked).length,
+              bagsBanked: rows.reduce((n, r) => n + (r.bagsBanked ?? 0), 0),
+              reboots: rows.reduce((n, r) => n + (r.reboots ?? 0), 0),
+            },
+          }
+        : {}),
+    };
     this.publicTreasure = null;
     this.emit({ type: 'phase', phase: 'ended' });
   }
@@ -1248,7 +1595,10 @@ export class Match {
     let scanBearing: number | null = null;
     if (p && isHunter && !jammed && p.scanUntil > now && p.pos) {
       let best: Player | null = null;
-      for (const r of this.runners) if (r.pos && (!best || distance(p.pos, r.pos) < distance(p.pos, best.pos!))) best = r;
+      for (const r of this.runners) {
+        if (!r.pos || r.status === 'eliminated') continue;
+        if (!best || distance(p.pos, r.pos) < distance(p.pos, best.pos!)) best = r;
+      }
       if (best?.pos) scanBearing = bearing(p.pos, best.pos);
     }
 
@@ -1338,6 +1688,7 @@ export class Match {
         active && isHunter ? this.runners.filter((r) => r.pos && r.exposedUntil > now).map((r) => ({ id: r.id, pos: r.pos!, why: r.exposedWhy })) : [],
       baits: active && isHunter ? this.baits.map((b) => ({ id: b.id, kind: b.kind, pos: b.pos, expiresAt: b.expiresAt })) : [],
       hunterCrate: active && isHunter && this.hunterCrate ? { ...this.hunterCrate } : null,
+      heist: this.heist && (active || this.phase === 'ended') ? this.heistView(p, now) : null,
       redCircles: active
         ? this.hunters
             .filter((h) => h.redCircle && (h.id !== id || isHunter))
@@ -1349,11 +1700,11 @@ export class Match {
             .map((h) => ({ id: h.id, pos: h.pos! }))
         : [],
       outsideRunners:
-        active && isHunter ? this.runners.filter((r) => r.outside && r.pos).map((r) => ({ id: r.id, pos: r.pos! })) : [],
+        active && isHunter ? this.runners.filter((r) => r.outside && r.pos && r.status !== 'eliminated').map((r) => ({ id: r.id, pos: r.pos! })) : [],
       nearbyRunners:
         active && isHunter && p?.pos
           ? this.runners
-              .filter((r) => r.pos && distance(r.pos, p.pos!) <= RULES.tagRangeM * 2)
+              .filter((r) => r.pos && r.status !== 'eliminated' && distance(r.pos, p.pos!) <= RULES.tagRangeM * 2)
               .map((r) => ({ id: r.id, name: r.name, distance: Math.round(distance(r.pos!, p.pos!)) }))
               .sort((a, b) => a.distance - b.distance)
               // jammed: names only (distance -1), alphabetical so the order gives nothing away
@@ -1361,6 +1712,40 @@ export class Match {
               .sort((a, b) => (jammed ? a.name.localeCompare(b.name) : 0))
           : [],
       feed: this.feed.slice(-6),
+    };
+  }
+
+  /**
+   * The heist as one player may see it (security-critical, like viewFor). Runners see every objective.
+   * Hunters and spectators see a vault only once a crack started there, the reboot point only once a
+   * reboot started, and never the bank. Bags are visible to all: a carried bag sits at its carrier's live
+   * position (carriers are meant to be exposed), a dropped one where its carrier was caught.
+   */
+  private heistView(p: Player | null, now: number): HeistView {
+    const H = this.heist!;
+    const team = p?.role === 'runner';
+    const rb = H.reboot;
+    let myAction: HeistView['myAction'] = null;
+    if (p) {
+      const v = H.vaults.find((x) => x.crackerId === p.id);
+      if (v) myAction = { kind: 'crack', endsAt: v.crackStartedAt + this.s(RULES.heist.crackS) };
+      else if (rb.userId === p.id) myAction = { kind: 'reboot', endsAt: rb.startedAt + this.s(RULES.heist.rebootS) };
+    }
+    return {
+      vaults: H.vaults
+        .filter((v) => team || v.revealed)
+        .map((v) => ({
+          id: v.id,
+          pos: v.pos,
+          state: v.cracked ? 'cracked' : v.crackerId ? 'cracking' : this.inZone(v.pos, now) ? 'ready' : 'closed',
+          crackEndsAt: v.crackerId ? v.crackStartedAt + this.s(RULES.heist.crackS) : null,
+        })),
+      bank: team ? H.bank : null,
+      reboot: team || rb.revealed ? { pos: rb.pos, revealed: rb.revealed, endsAt: rb.userId ? rb.startedAt + this.s(RULES.heist.rebootS) : null } : null,
+      bags: H.bags.map((b) => ({ id: b.id, pos: b.pos, carrierId: b.carrierId })),
+      runners: this.runners.map((r) => ({ id: r.id, status: r.status, rebooted: r.rebooted, carrying: H.bags.some((b) => b.carrierId === r.id) })),
+      myAction,
+      winner: H.winner,
     };
   }
 
@@ -1381,6 +1766,7 @@ export class Match {
       baits: this.baits,
       hunterCrate: this.hunterCrate,
       nextCrateAt: this.nextCrateAt,
+      heist: this.heist,
       origin: this.origin,
       zoneStages: this.zoneStages,
       baseZone: this.baseZone,
@@ -1402,7 +1788,10 @@ export class Match {
     const m = new Match(opts);
     const { players, seq, joinCounter, ...rest } = data;
     Object.assign(m, rest);
-    m.players = new Map(players.map((p) => [p.id, { ...p, connected: p.bot }]));
+    // every human gets a fresh disconnect grace period after a restore (otherwise a Hunter who never
+    // disconnected, disconnectedAt 0, would be replaced on the first tick)
+    const restoredAt = Date.now();
+    m.players = new Map(players.map((p) => [p.id, { ...p, connected: p.bot, disconnectedAt: p.bot ? p.disconnectedAt : restoredAt }]));
     m.seq = seq;
     m.joinCounter = joinCounter;
     m.lastTickAt = Date.now();

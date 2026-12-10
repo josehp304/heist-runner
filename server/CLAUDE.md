@@ -40,7 +40,11 @@ randomly and the lobby warns). Typical time is 0.2–0.6 s. Don't switch back to
 - `shouldReceive`: `collected`, `heartbeat`, `error` and `powerup` go only to their player; `publicTreasure`
   only to the role in `forRole`; `barricadeHit` only to the victim and the barricade's owner; `flared` to the
   target, the flarer and Hunters; `baited` and `tracked` to that Runner and Hunters; `jammed` to the user and
-  Hunters. A new event type that reveals positions needs a rule here.
+  Hunters; `heistCancelled` only to its player. `heistAlert` goes to everyone and deliberately carries the
+  objective's position (a crack or reboot is meant to alert the Hunters); the other Heist events carry no
+  position. A new event type that reveals positions needs a rule here.
+- `heist` messages (`{t:'heist', action:'crack'|'reboot'}`) go straight to `match.heistAction`; anything but
+  `reboot` is treated as `crack`.
 - `powerup` messages carry an optional `target` (sliced to 64 chars) and `points` (first 2 kept); the engine
   validates them.
 - Spectator ids start with `tv-` and every message from them after `join` is ignored.
@@ -58,7 +62,7 @@ Deploy prerequisites: `npx wrangler login` once. Don't set `XDG_CONFIG_HOME` (th
 (the `predev` script creates it).
 
 After deploying: `curl https://treasure-rush.tr-server.workers.dev/api/health`, then
-`npm run sim -- https://treasure-rush.tr-server.workers.dev 4 0.2`.
+`npm run sim -- https://treasure-rush.tr-server.workers.dev 4 0.2` (and the same with `heist 1` appended).
 
 Durable Object class changes that rename or delete `GameRoom` need a new `migrations` entry in
 `wrangler.jsonc`.

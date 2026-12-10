@@ -145,9 +145,45 @@ export function Game({
   }, [powerUp]);
   const myRank = leaderboard.findIndex((p) => p.id === me?.id) + 1;
 
+  /* ---------- Heist (only when snap.heist is set) ---------- */
+  const heist = snap.heist;
+  const heistMe = heist && me ? heist.runners.find((r) => r.id === me.id) ?? null : null;
+  const iAmOut = heistMe?.status === 'eliminated';
+  const iCarry = !!heistMe?.carrying;
+  const heistActive = heist ? heist.runners.filter((r) => r.status === 'active').length : 0;
+  const heistOut = heist ? heist.runners.length - heistActive : 0;
+  const cracked = heist ? heist.vaults.filter((v) => v.state === 'cracked').length : 0;
+  const myAction = heist?.myAction ?? null;
+  const actionTotal = myAction ? (myAction.kind === 'crack' ? RULES.heist.crackS : RULES.heist.rebootS) * 1000 * (snap.settings.timeScale || 1) : 1;
+  const actionLeft = myAction ? Math.max(0, myAction.endsAt - now) : 0;
+  const actionPct = myAction ? Math.min(1, Math.max(0, 1 - actionLeft / actionTotal)) : 0;
+  // what I could start right here (display helper only: the server checks the distance again)
+  const heistDo = (() => {
+    if (!heist || isHunter || !heistMe || iAmOut || myAction || !myPos || snap.phase !== 'playing') return null;
+    const R = RULES.heist.objectiveM;
+    if (heist.vaults.some((v) => v.state === 'ready' && distance(myPos, v.pos) <= R)) return { action: 'crack' as const, text: '🔓 Crack vault' };
+    const canReboot = heist.runners.some((r) => r.status === 'eliminated' && !r.rebooted);
+    if (heist.reboot && heist.reboot.endsAt == null && canReboot && distance(myPos, heist.reboot.pos) <= R)
+      return { action: 'reboot' as const, text: '♻️ Reboot a teammate' };
+    return null;
+  })();
+  // compass for Runners: the bank when I carry, else the nearest bag on the ground, else the nearest ready vault
+  const heistHint = (() => {
+    if (!heist || isHunter || !myPos || iAmOut || snap.phase !== 'playing') return null;
+    const near = (ps: LatLng[]) => ps.sort((a, b) => distance(myPos, a) - distance(myPos, b))[0] ?? null;
+    const mk = (p: LatLng | null, icon: string, color: string) => (p ? { d: Math.round(distance(myPos, p)), b: bearing(myPos, p), icon, color } : null);
+    if (iCarry) return mk(heist.bank, '🏦 Bank', '#FFB800');
+    const bag = near(heist.bags.filter((b) => !b.carrierId).map((b) => b.pos));
+    if (bag) return mk(bag, '💰 Bag', '#FFB800');
+    return mk(near(heist.vaults.filter((v) => v.state === 'ready').map((v) => v.pos)), '🔐 Vault', '#34d399');
+  })();
+  const roster = heist
+    ? heist.runners.map((r) => ({ ...r, player: snap.players.find((p) => p.id === r.id) }))
+    : [];
+
   // compass hints for runners: nearest treasure, and nearest open vault when carrying loot
   const hint = (() => {
-    if (!myPos || isHunter || snap.phase !== 'playing') return null;
+    if (!myPos || isHunter || snap.phase !== 'playing' || heist) return null;
     const items = [...snap.treasures.map((t) => t.pos), ...(pt?.pos ? [pt.pos] : [])];
     let best: LatLng | null = null;
     for (const p of items) if (!best || distance(myPos, p) < distance(myPos, best)) best = p;
@@ -162,8 +198,9 @@ export function Game({
   const blind = headstart && isHunter;
 
   return (
-    <div className={`game ${shaking ? 'shake' : ''}`}>
+    <div className={`game ${shaking ? 'shake' : ''} ${iAmOut ? 'heist-out' : ''}`}>
       <GameMap
+        now={now}
         snap={blind ? { ...snap, treasures: [], vaults: [], redCircles: [], ping: null, publicTreasure: null, barricades: [], hunterCrate: null } : snap}
         myPos={myPos}
         myColor={myColor}
@@ -185,12 +222,21 @@ export function Game({
             <span className="num">{fmtTime(timeLeft)}</span>
           </span>
           <span className="sep" />
-          <span>
-            <span className="k">{isHunter ? 'Stolen' : 'Banked'}</span>
-            <span className="num" style={{ color: isHunter ? '#fda4af' : '#34d399' }}>
-              <Counter value={isHunter ? me?.hunterPoints ?? 0 : me?.banked ?? 0} />
+          {heist ? (
+            <span>
+              <span className="k">{isHunter ? 'Caught' : 'Cracked'}</span>
+              <span className="num" style={{ color: isHunter ? '#fda4af' : '#34d399' }}>
+                {isHunter ? `${heistOut}/${heist.runners.length}` : `${cracked}/${RULES.heist.vaults}`}
+              </span>
             </span>
-          </span>
+          ) : (
+            <span>
+              <span className="k">{isHunter ? 'Stolen' : 'Banked'}</span>
+              <span className="num" style={{ color: isHunter ? '#fda4af' : '#34d399' }}>
+                <Counter value={isHunter ? me?.hunterPoints ?? 0 : me?.banked ?? 0} />
+              </span>
+            </span>
+          )}
           {!headstart && (
             <>
               <span className="sep" />
@@ -214,7 +260,8 @@ export function Game({
         {pt && isHunter && !pt.pos && (
           <div className="toast violet num">💎 Public treasure location in {Math.ceil((pt.revealAt - now) / 1000)} s</div>
         )}
-        {me?.outside && <div className="toast red">⚠️ Outside the zone — losing treasure, Hunter can see you</div>}
+        {iCarry && !iAmOut && <div className="toast gold">💰 You have the bag! Hunters can see you. Get to the bank</div>}
+        {me?.outside && <div className="toast red">{snap.heist ? '⚠️ Outside the zone — the Hunters can see you' : '⚠️ Outside the zone — losing treasure, Hunter can see you'}</div>}
         {frozen && <div className="toast red num">❄️ Frozen {Math.ceil(((me?.frozenUntil ?? 0) - now) / 1000)} s</div>}
         {(me?.vehicleUntil ?? 0) > now && <div className="toast red">🚗 Too fast — on foot only</div>}
         {exposed && <div className="toast red num">{me?.exposedWhy === 'bait' ? '🪤' : '🔦'} The Hunter can see you · {secs(me?.exposedUntil)} s</div>}
@@ -256,11 +303,57 @@ export function Game({
 
       {/* bottom dock */}
       <div className="hud-bottom">
-        {!isHunter && me && me.bankProgress > 0 && me.carried > 0 && (
+        {!heist && !isHunter && me && me.bankProgress > 0 && me.carried > 0 && (
           <div className="dock glass" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
             <div style={{ fontWeight: 900 }}>🏦 Banking… stay in the Vault</div>
             <div className="bar">
               <i style={{ width: `${me.bankProgress * 100}%`, background: 'linear-gradient(180deg,#34d399,#10b981)' }} />
+            </div>
+          </div>
+        )}
+        {heist && iAmOut && (
+          <div className="glass heist-banner">
+            <div style={{ fontSize: 30 }}>💥</div>
+            <div>
+              <div style={{ fontWeight: 900 }}>You're out</div>
+              <div className="sub" style={{ margin: 0, fontSize: 14, color: '#cbd5e1' }}>
+                {heistMe?.rebooted ? "You're out for this match. Cheer on your team!" : 'A teammate can reboot you at the ♻️ reboot point.'}
+              </div>
+            </div>
+          </div>
+        )}
+        {myAction && (
+          <div className="dock glass heist-hold">
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900 }}>
+              <span>{myAction.kind === 'crack' ? '🔓 Cracking… stay inside' : '♻️ Rebooting… stay inside'}</span>
+              <span className="num">{Math.ceil(actionLeft / 1000)} s</span>
+            </div>
+            <div className="bar">
+              <i style={{ width: `${actionPct * 100}%`, transition: 'width 250ms linear', background: myAction.kind === 'crack' ? 'linear-gradient(180deg,#34d399,#10b981)' : 'linear-gradient(180deg,#c4b5fd,#8b5cf6)' }} />
+            </div>
+          </div>
+        )}
+        {heistDo && !placing && (
+          <motion.button
+            key={heistDo.action}
+            className={`btn block ${heistDo.action === 'crack' ? 'mint' : 'violet'} pulse-soft`}
+            initial={{ scale: 0.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={spring}
+            onClick={() => {
+              sfx.tap();
+              haptic('light');
+              send({ t: 'heist', action: heistDo.action });
+            }}
+          >
+            {heistDo.text}
+          </motion.button>
+        )}
+        {heistHint && !placing && !myAction && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <div className="glass compass" style={{ color: heistHint.color }}>
+              <span className="arrow" style={{ transform: `rotate(${heistHint.b}deg)` }}>↑</span>
+              <span>{heistHint.icon} {heistHint.d} m</span>
             </div>
           </div>
         )}
@@ -294,7 +387,7 @@ export function Game({
           }
           const mine = snap.barricades.find((b) => b.ownerId === me?.id);
           if (mine) chips.push({ k: 'ba', text: `🚧 ${secs(mine.expiresAt)}s`, cls: 'host' });
-          const crate = isHunter && !powerUp && snap.hunterCrate && myPos ? snap.hunterCrate : null;
+          const crate = !heist && isHunter && !powerUp && snap.hunterCrate && myPos ? snap.hunterCrate : null;
           if (placing || (!chips.length && !crate && !(isHunter && powerUp))) return null;
           return (
             <div className="chip-row">
@@ -346,10 +439,17 @@ export function Game({
           {isHunter ? (
             <>
               {/* one stat block: the Tag button needs the room on a 390 px screen */}
-              <div className="stat">
-                <span className="v num">{me?.hunterPoints ?? 0}</span>
-                <span className="l">Rank #{myRank}</span>
-              </div>
+              {heist ? (
+                <div className="stat">
+                  <span className="v num" style={{ color: '#FFB800' }}>{heistActive}</span>
+                  <span className="l">{heistOut} out</span>
+                </div>
+              ) : (
+                <div className="stat">
+                  <span className="v num">{me?.hunterPoints ?? 0}</span>
+                  <span className="l">Rank #{myRank}</span>
+                </div>
+              )}
               <div style={{ flex: 1 }} />
               <button className="btn small violet" style={{ padding: '0 12px' }} disabled={scanCd > 0 || headstart || jammed} onClick={() => send({ t: 'ability', ability: 'scan' })}>
                 {jammed ? '📵' : `📡 ${scanCd > 0 ? fmtTime(scanCd) : 'Scan'}`}
@@ -371,6 +471,21 @@ export function Game({
             </>
           ) : (
             <>
+              {heist ? (
+                <div className="roster">
+                  {roster.map((r) => (
+                    <div key={r.id} className={`ro ${r.status === 'eliminated' ? 'out' : ''} ${r.id === me?.id ? 'me' : ''}`} title={r.player?.name}>
+                      <span className="dot" style={{ background: r.player?.color ?? '#fff' }}>
+                        {(r.player?.name ?? '?').slice(0, 1).toUpperCase()}
+                        {r.carrying && <i className="b">💰</i>}
+                        {r.status === 'eliminated' && <i className="x">✕</i>}
+                      </span>
+                      <span className="st">{r.status === 'eliminated' ? (r.rebooted ? 'gone' : 'out') : r.rebooted ? 'back' : r.id === me?.id ? 'you' : 'in'}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+              <>
               <div className={`stat ${bagBump ? 'bag-bump' : ''}`} key={bagBump}>
                 <span className="v num" style={{ color: '#FFB800' }}>
                   🎒 {me?.carried ?? 0}
@@ -381,13 +496,15 @@ export function Game({
                 <span className="v num">#{myRank}</span>
                 <span className="l">of {snap.players.length}</span>
               </div>
+              </>
+              )}
               <div style={{ flex: 1 }} />
               {powerUp ? (
-                <motion.button key={powerUp} className="btn small violet" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} disabled={headstart || !!placing} onClick={activatePower}>
+                <motion.button key={powerUp} className="btn small violet" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={spring} disabled={headstart || !!placing || iAmOut} onClick={activatePower}>
                   {powerLabel(powerUp)}
                 </motion.button>
               ) : (
-                <div className="slot" title="Open a mystery box to get a power-up">?</div>
+                <div className="slot" title={heist ? 'Power-up used' : 'Open a mystery box to get a power-up'}>{heist ? '–' : '?'}</div>
               )}
             </>
           )}
@@ -502,9 +619,13 @@ export function Game({
               <div className="eyebrow" style={{ color: 'rgba(255,255,255,0.8)' }}>
                 You are
               </div>
-              <h1 className="title-xl">{isHunter ? 'The Hunter' : 'A Runner'}</h1>
+              <h1 className="title-xl">{isHunter ? (heist && hunters.length > 1 ? 'A Hunter' : 'The Hunter') : 'A Runner'}</h1>
               <p style={{ fontFamily: 'var(--font-body)', lineHeight: 1.45, opacity: 0.95 }}>
-                {isHunter
+                {heist
+                  ? isHunter
+                    ? 'Stay at the start until the hunt begins. Runners show up on every ping, and vaults light up when they start cracking. Touch a Runner, then hit Tag to knock them out.'
+                    : `${hunters.map((h) => h.name).join(' & ')} ${hunters.length > 1 ? 'are' : 'is'} hunting. Crack a vault, grab the bag and bring it to the bank. Whoever carries it is visible!`
+                  : isHunter
                   ? 'Stay at the start until the hunt begins. Runners show up on every ping. Touch them, then hit Tag to steal half their bag.'
                   : `${hunters.map((h) => h.name).join(' & ')} is hunting. Grab treasure, bank it at a Vault, and stay out of the red circle.`}
               </p>

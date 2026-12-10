@@ -1,7 +1,14 @@
-import type { ResultRow } from '@shared/types';
+import type { HeistWinner, ResultRow } from '@shared/types';
 
 /** Draws a 1080×1350 result card (story-friendly) and shares or downloads it. */
-export async function shareResultCard(row: ResultRow, rank: number, players: number, round: number) {
+export async function shareResultCard(
+  row: ResultRow,
+  rank: number,
+  players: number,
+  round: number,
+  /** Heist: show the team result instead of a rank */
+  heist?: { won: boolean; winner: HeistWinner },
+) {
   await document.fonts?.ready;
   const W = 1080;
   const H = 1350;
@@ -34,7 +41,7 @@ export async function shareResultCard(row: ResultRow, rank: number, players: num
   g.fillText('TREASURE RUSH', W / 2, 120);
 
   // medal
-  const medal = rank === 1 ? '#FFB800' : rank === 2 ? '#CBD5E1' : rank === 3 ? '#CD7F32' : '#8B5CF6';
+  const medal = heist ? (heist.won ? '#FFB800' : '#8B5CF6') : rank === 1 ? '#FFB800' : rank === 2 ? '#CBD5E1' : rank === 3 ? '#CD7F32' : '#8B5CF6';
   g.beginPath();
   g.arc(W / 2, 360, 150, 0, Math.PI * 2);
   g.fillStyle = medal;
@@ -42,16 +49,26 @@ export async function shareResultCard(row: ResultRow, rank: number, players: num
   g.shadowBlur = 80;
   g.fill();
   g.shadowBlur = 0;
-  g.fillStyle = rank <= 3 ? '#3b2a00' : '#fff';
-  g.font = font(900, 150);
-  g.fillText(`#${rank}`, W / 2, 410);
+  if (heist) {
+    g.fillStyle = heist.won ? '#3b2a00' : '#fff';
+    g.font = font(900, 96);
+    g.fillText(heist.won ? 'WIN' : 'LOSS', W / 2, 395);
+  } else {
+    g.fillStyle = rank <= 3 ? '#3b2a00' : '#fff';
+    g.font = font(900, 150);
+    g.fillText(`#${rank}`, W / 2, 410);
+  }
 
   g.fillStyle = '#fff';
   g.font = font(900, 92);
-  g.fillText(`${row.score} pts`, W / 2, 640);
+  g.fillText(heist ? (heist.winner === 'runners' ? 'RUNNERS WIN' : 'HUNTERS WIN') : `${row.score} pts`, W / 2, 640);
   g.fillStyle = hunter ? '#fda4af' : '#34d399';
   g.font = font(800, 44);
-  g.fillText(`${row.name} · ${hunter ? 'The Hunter' : 'Runner'} · ${rank} of ${players}`, W / 2, 712);
+  g.fillText(
+    heist ? `${row.name} · ${hunter ? 'Hunter' : 'Runner'} · Heist · ${row.score} pts` : `${row.name} · ${hunter ? 'The Hunter' : 'Runner'} · ${rank} of ${players}`,
+    W / 2,
+    712,
+  );
 
   // stat tiles
   const stats = [
@@ -88,7 +105,9 @@ export async function shareResultCard(row: ResultRow, rank: number, players: num
 
   const blob: Blob = await new Promise((res) => c.toBlob((b) => res(b!), 'image/png'));
   const file = new File([blob], 'treasure-rush.png', { type: 'image/png' });
-  const text = `I scored ${row.score} in Treasure Rush — ${row.distanceM} m run, ${row.kcal} kcal 🏃💎`;
+  const text = heist
+    ? `${heist.won ? 'My team won' : 'We lost'} a Treasure Rush Heist — ${row.distanceM} m run, ${row.kcal} kcal 🏃💰`
+    : `I scored ${row.score} in Treasure Rush — ${row.distanceM} m run, ${row.kcal} kcal 🏃💎`;
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file], text }).catch(() => {});
     return;

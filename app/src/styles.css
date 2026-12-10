@@ -304,6 +304,44 @@ h1, h2, h3 { margin: 0; font-weight: 900; letter-spacing: -0.02em; }
 .maplibregl-ctrl-attrib { font-size: 9px !important; opacity: 0.6; }
 .maplibregl-ctrl-bottom-right { bottom: calc(156px + var(--safe-bottom)) !important; }
 
+/* ---------- Heist ---------- */
+.mk-hv, .mk-hbank, .mk-hreboot { position: relative; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 19px; border: 3px solid #fff; }
+.mk-hv .nm, .mk-hbank .nm, .mk-hreboot .nm, .mk-carrier .nm, .mk-me .nm { position: absolute; top: 44px; white-space: nowrap; font-size: 11px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px #000; }
+.mk-hv { background: linear-gradient(180deg, #34d399, var(--mint)); border-color: #d1fae5; box-shadow: 0 4px 0 var(--mint-edge), 0 0 24px rgba(16,185,129,0.6); }
+.mk-hv.cracking { background: conic-gradient(var(--violet) calc(var(--p, 0) * 360deg), rgba(15,23,42,0.85) 0); border-color: #ede9fe; box-shadow: 0 0 0 6px rgba(139,92,246,0.35), 0 0 30px rgba(139,92,246,0.9); animation: hvpulse 1s ease-in-out infinite; }
+.mk-hv.cracking > span:first-child { width: 28px; height: 28px; border-radius: 50%; background: #1e1b4b; display: grid; place-items: center; font-size: 15px; }
+.mk-hv.closed, .mk-hv.cracked { filter: grayscale(1) brightness(0.65); box-shadow: none; }
+.mk-hv.cracked { filter: grayscale(0.6) brightness(0.8); }
+.mk-hbank { width: 46px; height: 46px; border-radius: 14px; background: linear-gradient(180deg, #ffe27a, var(--gold)); border-color: #fff6d6; box-shadow: 0 4px 0 var(--gold-edge, #c98a00), 0 0 28px rgba(255,184,0,0.75); }
+.mk-hreboot { background: linear-gradient(180deg, #c4b5fd, var(--violet)); border-color: #ede9fe; box-shadow: 0 4px 0 var(--violet-edge), 0 0 22px rgba(139,92,246,0.6); }
+.mk-hreboot.busy { background: conic-gradient(#c4b5fd calc(var(--p, 0) * 360deg), rgba(15,23,42,0.85) 0); animation: hvpulse 1s ease-in-out infinite; }
+@keyframes hvpulse { 50% { transform: scale(1.1); } }
+.mk-bag { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; background: radial-gradient(circle, #fff7d1 0%, var(--gold) 75%); border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255,184,0,0.35), 0 0 34px rgba(255,184,0,0.9); animation: bob 2s ease-in-out infinite, pop 500ms var(--spring); }
+.bagb { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-size: 16px; filter: drop-shadow(0 1px 2px #000); }
+.mk-carrier { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255,184,0,0.45), 0 0 28px rgba(255,184,0,0.95); }
+.mk-carrier::before, .mk-carrier::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid var(--gold); animation: sonar 1.4s ease-out infinite; }
+.mk-carrier::after { animation-delay: 0.7s; }
+.mk-carrier .nm { top: 24px; }
+.mk-runner.carrying { box-shadow: 0 0 0 5px rgba(255,184,0,0.5), 0 0 18px rgba(255,184,0,0.9); }
+.mk-runner.out { filter: grayscale(1); opacity: 0.55; }
+.mk-me.out { filter: grayscale(1); opacity: 0.7; }
+.game.heist-out .map { filter: grayscale(0.6) brightness(0.85); }
+.heist-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 20px; border: 2px solid rgba(244,63,94,0.6); background: rgba(76, 5, 25, 0.82); color: #fff; }
+.heist-hold { flex-direction: column; align-items: stretch; gap: 8px; }
+.heist-hold .bar { height: 16px; background: rgba(255,255,255,0.12); }
+.btn.pulse-soft { animation: softpulse 1.4s ease-in-out infinite; }
+@keyframes softpulse { 50% { filter: brightness(1.15); transform: translateY(-1px); } }
+.roster { display: flex; gap: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.roster::-webkit-scrollbar { display: none; }
+.roster .ro { display: flex; flex-direction: column; align-items: center; gap: 3px; flex-shrink: 0; }
+.roster .dot { position: relative; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #0f172a; border: 2px solid rgba(255,255,255,0.85); }
+.roster .ro.me .dot { box-shadow: 0 0 0 3px rgba(255,184,0,0.6); }
+.roster .ro.out .dot { filter: grayscale(1); opacity: 0.5; }
+.roster .dot .b { position: absolute; top: -9px; right: -9px; font-style: normal; font-size: 14px; }
+.roster .dot .x { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 18px; color: var(--crimson); text-shadow: 0 0 3px #fff; }
+.roster .st { font-size: 10px; font-weight: 800; color: #94a3b8; letter-spacing: 0.06em; text-transform: uppercase; }
+.roster .ro.out .st { color: #fda4af; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

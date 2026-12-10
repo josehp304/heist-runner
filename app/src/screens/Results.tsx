@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import type { Results as R } from '@shared/types';
+import type { HeistEndReason, Results as R, ResultRow } from '@shared/types';
 import { Avatar, Confetti, Counter, Pip } from '../components/bits';
 import { levelFromXp, type MatchReward } from '../lib/profile';
 import { sfx } from '../lib/fx';
@@ -8,6 +8,24 @@ import { shareResultCard } from '../lib/shareCard';
 import { AnimatePresence } from 'motion/react';
 
 const spring = { type: 'spring' as const, stiffness: 300, damping: 22 };
+
+const HEIST_REASON: Record<HeistEndReason, string> = {
+  banked: 'The bag made it to the bank',
+  eliminated: 'Every Runner was caught',
+  time: 'Time ran out',
+  noVaults: 'No vaults left to crack',
+};
+
+/** a player's part in a Heist, for the table */
+function heistLine(r: ResultRow): string {
+  if (r.role === 'hunter') return `🎯 ${r.tagsMade} catch${r.tagsMade === 1 ? '' : 'es'}`;
+  const bits = [
+    r.cracks ? `🔓 ${r.cracks}` : '',
+    r.bagsBanked ? `👜 ${r.bagsBanked}` : '',
+    r.reboots ? `🔁 ${r.reboots}` : '',
+  ].filter(Boolean);
+  return bits.length ? bits.join(' · ') : '—';
+}
 
 export function Results({
   results,
@@ -29,7 +47,10 @@ export function Results({
   const rows = results.rows;
   const meIdx = rows.findIndex((r) => r.id === youId);
   const me = rows[meIdx];
-  const won = meIdx === 0;
+  const heist = results.heist;
+  const myTeam = me?.role === 'hunter' ? 'hunters' : 'runners';
+  const won = heist ? !!me && heist.winner === myTeam : meIdx === 0;
+  const catches = rows.reduce((n, r) => n + (r.role === 'hunter' ? r.tagsMade : 0), 0);
   const [xpFill, setXpFill] = useState(reward ? levelFromXp(reward.before.xp) : null);
 
   useEffect(() => {
@@ -41,10 +62,10 @@ export function Results({
 
   const top3 = [rows[1], rows[0], rows[2]];
   const heights = [110, 150, 86];
-  const gapToFirst = me && meIdx > 0 ? rows[0].score - me.score : 0;
+  const gapToFirst = !heist && me && meIdx > 0 ? rows[0].score - me.score : 0;
   const levelUp = reward && levelFromXp(reward.after.xp).level > levelFromXp(reward.before.xp).level;
   const share = async () => {
-    if (me) await shareResultCard(me, meIdx + 1, rows.length, results.round);
+    if (me) await shareResultCard(me, meIdx + 1, rows.length, results.round, heist ? { won, winner: heist.winner } : undefined);
   };
   const [streakOpen, setStreakOpen] = useState(!!reward?.streakUp);
   useEffect(() => {
@@ -58,11 +79,49 @@ export function Results({
         <div style={{ textAlign: 'center' }}>
           <div className="eyebrow">Round {results.round} · Final</div>
           <motion.h1 className="title-xl" initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring}>
-            {won ? 'You won! 🏆' : me ? `#${meIdx + 1} place` : 'Match over'}
+            {heist ? (me ? (won ? 'Your team won! 🏆' : 'Your team lost') : 'Match over') : won ? 'You won! 🏆' : me ? `#${meIdx + 1} place` : 'Match over'}
           </motion.h1>
         </div>
 
-        <div className="podium">
+        {heist && (
+          <motion.div
+            className="card"
+            style={{
+              textAlign: 'center',
+              background: heist.winner === 'runners' ? 'linear-gradient(180deg,#FFB800,#F59E0B)' : 'linear-gradient(180deg,#F43F5E,#BE123C)',
+              color: heist.winner === 'runners' ? '#3b2a00' : '#fff',
+              border: 'none',
+            }}
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ ...spring, delay: 0.15 }}
+          >
+            <div style={{ fontSize: 34, fontWeight: 900, letterSpacing: '0.04em' }}>{heist.winner === 'runners' ? '💰 RUNNERS WIN' : '👹 HUNTERS WIN'}</div>
+            <div style={{ fontWeight: 800, opacity: 0.9 }}>{HEIST_REASON[heist.reason]}</div>
+          </motion.div>
+        )}
+        {heist && (
+          <div className="stat-grid">
+            <div className="stat-tile">
+              <div className="v num">{heist.vaultsCracked}</div>
+              <div className="l">Vaults cracked</div>
+            </div>
+            <div className="stat-tile">
+              <div className="v num">{heist.bagsBanked}</div>
+              <div className="l">Bags banked</div>
+            </div>
+            <div className="stat-tile">
+              <div className="v num">{heist.reboots}</div>
+              <div className="l">Reboots</div>
+            </div>
+            <div className="stat-tile">
+              <div className="v num">{catches}</div>
+              <div className="l">Catches</div>
+            </div>
+          </div>
+        )}
+
+        {!heist && <div className="podium">
           {top3.map((r, i) =>
             r ? (
               <motion.div key={r.id} className="col" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ ...spring, delay: 0.2 + [1, 0, 2][i] * 0.25 }}>
@@ -82,7 +141,7 @@ export function Results({
               <div key={i} className="col" />
             ),
           )}
-        </div>
+        </div>}
 
         {me && (
           <>
@@ -144,6 +203,11 @@ export function Results({
               <Avatar name={r.name} color={r.role === 'hunter' ? '#F43F5E' : r.color} size={34} />
               <span style={{ flex: 1, fontWeight: 800 }}>
                 {r.name} {r.role === 'hunter' && <span className="sub">· Hunter</span>}
+                {heist && (
+                  <span className="sub" style={{ display: 'block', fontSize: 12 }}>
+                    {heistLine(r)}
+                  </span>
+                )}
               </span>
               <span className="num" style={{ fontWeight: 900 }}>{r.score}</span>
               {series && <span className="sub num" style={{ fontSize: 12 }}>Σ {r.total}</span>}
@@ -154,7 +218,15 @@ export function Results({
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
           <Pip mood={won ? 'cheer' : 'happy'} size={64} />
           <div style={{ fontWeight: 800 }}>
-            {gapToFirst > 0 ? `Only ${gapToFirst} points from 1st. One more?` : won ? 'Unstoppable. Defend the crown?' : 'Great run. Go again?'}
+            {heist
+              ? won
+                ? 'Teamwork! Run it back?'
+                : 'So close. Swap teams and go again?'
+              : gapToFirst > 0
+                ? `Only ${gapToFirst} points from 1st. One more?`
+                : won
+                  ? 'Unstoppable. Defend the crown?'
+                  : 'Great run. Go again?'}
           </div>
         </div>
 

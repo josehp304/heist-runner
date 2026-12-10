@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import QRCode from 'qrcode';
-import type { ArenaSize, ClientMsg, Mode, Snapshot } from '@shared/types';
+import type { ArenaSize, ClientMsg, GameKind, Mode, Snapshot } from '@shared/types';
+import { RULES } from '@shared/config';
 import { Avatar } from '../components/bits';
 import { RulesSheet } from '../components/Rules';
 import { sfx } from '../lib/fx';
@@ -40,7 +41,14 @@ export function Lobby({
   const me = players.find((p) => p.id === youId);
   const isHost = snap?.hostId === youId;
   const settings = snap?.settings;
-  const practice = settings?.mode === 'practice';
+  const heist = settings?.game === 'heist';
+  // Heist ignores mode, so a leftover Practice setting does not apply
+  const practice = !heist && settings?.mode === 'practice';
+  const maxHunters = Math.max(RULES.heist.minHunters, players.length - 1);
+  const hunters = Math.min(Math.max(settings?.hunters ?? 1, RULES.heist.minHunters), maxHunters);
+  const runners = Math.max(0, players.length - hunters);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const teamLine = `${plural(hunters, 'Hunter')} vs ${plural(runners, 'Runner')}`;
   const paths = snap?.pathsStatus ?? 'none';
   // wait for the path lookup (it takes a few seconds) so loot doesn't land on private ground
   const canStart = isHost && hasFix && paths !== 'loading' && (practice || players.length >= 2);
@@ -53,6 +61,14 @@ export function Lobby({
 
   const setSize = (size: ArenaSize) => send({ t: 'settings', settings: { size } });
   const setMode = (mode: Mode) => send({ t: 'settings', settings: { mode } });
+  const setGame = (game: GameKind) => {
+    sfx.tap();
+    send({ t: 'settings', settings: { game } });
+  };
+  const setHunters = (n: number) => {
+    sfx.tap();
+    send({ t: 'settings', settings: { hunters: Math.min(Math.max(n, RULES.heist.minHunters), maxHunters) } });
+  };
   const share = async () => {
     sfx.tap();
     if (navigator.share) await navigator.share({ title: 'Treasure Rush', text: `Join my Treasure Rush room ${code}`, url: link }).catch(() => {});
@@ -67,7 +83,7 @@ export function Lobby({
             ← Leave
           </button>
           <div className="eyebrow" style={{ color: '#94a3b8' }}>
-            {practice ? 'Practice room' : 'Room code'}
+            {heist ? 'Heist room' : practice ? 'Practice room' : 'Room code'}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn ghost small" onClick={() => setRules(true)} aria-label="How to play">
@@ -124,6 +140,43 @@ export function Lobby({
 
         {isHost && settings && (
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {!practice ? (
+              <>
+                <div className="eyebrow" style={{ color: '#94a3b8' }}>Game</div>
+                <div className="seg" style={{ background: '#0f172a' }}>
+                  <button className={!heist ? 'on' : ''} onClick={() => setGame('classic')}>
+                    <span style={{ display: 'block' }}>Classic</span>
+                    <span style={{ display: 'block', fontSize: 11, opacity: 0.7 }}>grab and bank loot</span>
+                  </button>
+                  <button className={heist ? 'on' : ''} onClick={() => setGame('heist')}>
+                    <span style={{ display: 'block' }}>Heist</span>
+                    <span style={{ display: 'block', fontSize: 11, opacity: 0.7 }}>team vs Hunters</span>
+                  </button>
+                </div>
+              </>
+            ) : null}
+            {heist && (
+              <>
+                <div className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
+                  Runners crack a vault and carry the bag to the bank. Hunters tag them out before they get there.
+                </div>
+                <div className="eyebrow" style={{ color: '#94a3b8' }}>Hunters</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <button className="btn ghost small" aria-label="Fewer Hunters" disabled={hunters <= RULES.heist.minHunters} onClick={() => setHunters(hunters - 1)}>
+                    −
+                  </button>
+                  <div className="num" style={{ fontWeight: 900, fontSize: 22, minWidth: 28, textAlign: 'center', color: '#F43F5E' }}>
+                    {hunters}
+                  </div>
+                  <button className="btn ghost small" aria-label="More Hunters" disabled={hunters >= maxHunters} onClick={() => setHunters(hunters + 1)}>
+                    +
+                  </button>
+                  <div style={{ flex: 1, textAlign: 'right', fontWeight: 800 }}>
+                    <span style={{ color: '#F43F5E' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: '#FFB800' }}>{plural(runners, 'Runner')}</span>
+                  </div>
+                </div>
+              </>
+            )}
             <div className="eyebrow" style={{ color: '#94a3b8' }}>Arena</div>
             <div className="seg" style={{ background: '#0f172a' }}>
               {(['small', 'medium', 'large'] as const).map((s) => (
@@ -133,7 +186,7 @@ export function Lobby({
                 </button>
               ))}
             </div>
-            {!practice && (
+            {!practice && !heist && (
               <>
                 <div className="eyebrow" style={{ color: '#94a3b8' }}>Mode</div>
                 <div className="seg" style={{ background: '#0f172a' }}>
@@ -148,6 +201,20 @@ export function Lobby({
                 </div>
               </>
             )}
+          </div>
+        )}
+
+        {!isHost && heist && (
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <div style={{ fontWeight: 900 }}>🦹 Heist</div>
+              <div style={{ fontWeight: 800 }}>
+                <span style={{ color: '#F43F5E' }}>{plural(hunters, 'Hunter')}</span> vs <span style={{ color: '#FFB800' }}>{plural(runners, 'Runner')}</span>
+              </div>
+            </div>
+            <div className="sub" style={{ fontSize: 13, color: '#cbd5e1', margin: 0 }}>
+              Runners crack a vault and carry the bag to the bank. Hunters tag them out. Tap ? for the rules.
+            </div>
           </div>
         )}
 
@@ -190,8 +257,12 @@ export function Lobby({
                 : paths === 'loading'
                   ? 'Mapping public paths…'
                   : !practice && players.length < 2
-                    ? 'Waiting for players…'
-                    : '▶ Start the hunt'}
+                    ? heist
+                      ? 'Heist needs 2+ players…'
+                      : 'Waiting for players…'
+                    : heist
+                      ? `▶ Start the heist (${teamLine})`
+                      : '▶ Start the hunt'}
             </button>
           ) : (
             <button
@@ -206,7 +277,7 @@ export function Lobby({
           )}
         </div>
       </div>
-      <AnimatePresence>{rules && <RulesSheet onClose={() => setRules(false)} />}</AnimatePresence>
+      <AnimatePresence>{rules && <RulesSheet game={heist ? 'heist' : 'classic'} onClose={() => setRules(false)} />}</AnimatePresence>
     </div>
   );
 }

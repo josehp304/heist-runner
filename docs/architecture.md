@@ -26,14 +26,16 @@ it talks to `http://<host>:8787`. `VITE_SERVER_URL` overrides both.
 - Pure TypeScript, no I/O. Every method that depends on time takes `now`. Randomness comes from
   `opts.rng` (tests pass `mulberry32(seed)`).
 - State: `players` (Map), `phase`, `settings`, `treasures`, `vaults`, `publicTreasure`, `barricades`,
-  `baits`, `hunterCrate`, `origin`,
+  `baits`, `hunterCrate`, `heist` (Heist mode only: vaults, bank, reboot point, bags, winner; `null` in Classic), `origin`,
   `baseZone`, `zoneStages` (precomputed at start), timers (`headstartEndsAt`, `endsAt`, `nextPingAt`…),
   `lastPing`, `feed`, `results`.
 - Inputs: `addPlayer`, `disconnect`, `setReady`, `updateSettings`, `start`, `onPosition`, `tag`,
-  `useAbility`, `usePowerUp`, `setPaths`. Each returns an error string or `null`, and/or emits events.
+  `useAbility`, `usePowerUp`, `heistAction` (crack / reboot), `setPaths`. Each returns an error string or `null`, and/or emits events.
 - `tick(now)`: called every 200 ms by the server. Advances phases, zone warnings and shrinks, pings,
   public treasure, mystery boxes, Hunter crates, barricade/bait expiry, Frenzy, the bot Hunter, outside-zone drain, Vault banking and camping,
   heartbeat, red-circle refresh, Hunter replacement, and the final whistle (`finish` → `results`).
+  In a heist, `tickHeist` runs first each tick: crack and reboot holds, bag pickup / carry / bank, and the
+  early `noVaults` end. `spawnHeist` places the objectives at start; `eliminate` handles a heist tag.
 - Events: `emit()` queues `GameEvent`s; the server calls `drainEvents()` after every input/tick.
 - `viewFor(playerId, now)`: **the fog-of-war filter.** Builds a `Snapshot` with only what that
   player's role may see (table below).
@@ -60,6 +62,13 @@ it talks to `http://<host>:8787`. `VITE_SERVER_URL` overrides both.
 | `vaults[].locked` (Lockdown) | yes | yes | yes |
 | `nearbyRunners` (tag list, ≤ 50 m) | no | yes (names only, distance −1, while jammed) | no |
 | `players` | name, colour, role, banked score (barricade penalties appear from the next ping) | same | same |
+| `heist` (Heist only; `null` in Classic) | built by `heistView` | built by `heistView` | like a Hunter |
+| `heist.vaults` | all, with state | only vaults where a crack started (after its `heistAlert`) | like a Hunter |
+| `heist.bank` | yes | **never** (`null`) | never |
+| `heist.reboot` | yes | only after a reboot started there | like a Hunter |
+| `heist.bags` (a carried bag at its carrier's live position) | yes | yes (carriers are meant to be exposed) | yes |
+| `heist.runners` (status, rebooted, carrying) | yes | yes | yes |
+| `heist.myAction` (own crack/reboot hold) | own | null | null |
 
 Spectators (`/?tv=CODE`) join with `spectate: true`. They get a synthetic id `tv-xxxxxxxx`
 that is not a player, so `viewFor` gives them the non-Hunter view. Every message they send after
@@ -76,6 +85,9 @@ joining is ignored.
 | `flared` | the target, the flarer, Hunters |
 | `baited`, `tracked` | that Runner, Hunters |
 | `jammed` | the Runner who used it, Hunters |
+| `heistCancelled` | only the player whose crack/reboot hold was cancelled |
+| `heistAlert` | everyone. **It deliberately carries the vault's or reboot point's position**: starting a crack or reboot is meant to alert and reveal that objective to the Hunters |
+| `heistCracked`, `bagPicked`, `eliminated`, `rebooted`, `heistEnd` | everyone (no positions in them) |
 | everything else (`ping`, `tagged`, `banked`, `zoneNext`, `zoneShrink`, `frenzy`, `reveal`, `phase`, `barricade`, `lockdown`) | everyone |
 
 ## The server (`server/src/index.ts`)
@@ -142,10 +154,13 @@ App.tsx ─ view: onboarding | home | room(code, practice) | TV (?tv=CODE)
 
 Client → server (`ClientMsg`): `join {name,color,deviceId,spectate?}`, `pos {lat,lng,acc,ts}`,
 `ready {ready}`, `settings {settings: Partial<Settings>}`, `start`, `tag {target}`,
-`ability {ability: scan|silent}`, `powerup {target?, points?}` (a player or Vault id, or 1–2 map points), `rematch`, `sync {clientTs}`.
+`ability {ability: scan|silent}`, `powerup {target?, points?}` (a player or Vault id, or 1–2 map points),
+`heist {action: crack|reboot}` (start a hold at the vault or reboot point the Runner stands in), `rematch`, `sync {clientTs}`.
+`settings` also carries `game: classic|heist` and `hunters` (Heist Hunter count).
 
 Server → client (`ServerMsg`): `welcome {you,code}`, `snap {s: Snapshot}`, `ev {e: GameEvent}`,
-`results {r: Results}`, `sync {clientTs,serverTs}`, `error {message}`.
+`results {r: Results}` (in a heist, `r.heist` = winner, reason, vaultsCracked, bagsBanked, reboots, and rows
+carry `cracks`, `bagsBanked`, `reboots`), `sync {clientTs,serverTs}`, `error {message}`.
 
 Messages over 4096 bytes or invalid JSON are dropped. A change to these types must be made in the
 engine, server and app together.

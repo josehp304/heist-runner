@@ -7,6 +7,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 maplibregl.setWorkerUrl(workerUrl);
 import { bearing, offset, type LatLng } from '@shared/geo';
 import { shapeBarricade } from '@shared/engine';
+import { RULES } from '@shared/config';
 import type { Snapshot } from '@shared/types';
 
 const STYLE_DARK = 'https://tiles.openfreemap.org/styles/dark';
@@ -40,6 +41,8 @@ interface Props {
   fitZone?: boolean;
   /** points tapped while placing a barricade (line) or bait (point) */
   draft?: { kind: 'line' | 'point'; pts: LatLng[] } | null;
+  /** server clock (ms), for progress rings; defaults to Date.now() */
+  now?: number;
 }
 
 const line = (a: LatLng, b: LatLng, props: Record<string, unknown> = {}): GeoJSON.Feature<GeoJSON.LineString> => ({
@@ -58,13 +61,13 @@ function label(d: HTMLElement, text: string) {
 
 const TREASURE_ICON: Record<string, string> = { bronze: '●', silver: '◆', gold: '👑', mystery: '?' };
 
-export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft }: Props) {
+export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft, now }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const markers = useRef(new Map<string, { m: maplibregl.Marker; key: string }>());
-  const latest = useRef<Props>({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft });
-  latest.current = { snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft };
+  const latest = useRef<Props>({ snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft, now });
+  latest.current = { snap, myPos, myColor, onTap, follow, onUserPan, fitZone, draft, now };
   const lastFit = useRef('');
 
   useEffect(() => {
@@ -102,12 +105,17 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
       m.addSource('vaults', { type: 'geojson', data: fc([]) });
       m.addSource('barricades', { type: 'geojson', data: fc([]) });
       m.addSource('draft', { type: 'geojson', data: fc([]) });
+      m.addSource('heist', { type: 'geojson', data: fc([]) });
       m.addLayer({ id: 'outside', type: 'fill', source: 'outside', paint: { 'fill-color': '#020617', 'fill-opacity': 0.55 } });
       m.addLayer({ id: 'zone-line', type: 'line', source: 'zone', paint: { 'line-color': '#38bdf8', 'line-width': 3, 'line-opacity': 0.9, 'line-blur': 0.5 } });
       m.addLayer({ id: 'zone-glow', type: 'line', source: 'zone', paint: { 'line-color': '#38bdf8', 'line-width': 14, 'line-opacity': 0.18, 'line-blur': 8 } });
       m.addLayer({ id: 'next-line', type: 'line', source: 'next', paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-dasharray': [2, 2], 'line-opacity': 0.9 } });
       m.addLayer({ id: 'vault-fill', type: 'fill', source: 'vaults', paint: { 'fill-color': ['case', ['get', 'open'], '#10b981', '#64748b'], 'fill-opacity': 0.16 } });
       m.addLayer({ id: 'vault-line', type: 'line', source: 'vaults', paint: { 'line-color': ['case', ['get', 'open'], '#34d399', '#64748b'], 'line-width': 2, 'line-dasharray': [1, 1.5] } });
+      // Heist objectives: vaults (mint, violet while cracking, grey when closed/cracked), bank (gold), reboot point (violet)
+      const hColor: maplibregl.ExpressionSpecification = ['match', ['get', 'k'], 'ready', '#10b981', 'cracking', '#8b5cf6', 'bank', '#FFB800', 'reboot', '#8b5cf6', '#64748b'];
+      m.addLayer({ id: 'heist-fill', type: 'fill', source: 'heist', paint: { 'fill-color': hColor, 'fill-opacity': ['case', ['get', 'busy'], 0.3, 0.14] } });
+      m.addLayer({ id: 'heist-line', type: 'line', source: 'heist', paint: { 'line-color': hColor, 'line-width': 2.5, 'line-dasharray': [1, 1.2] } });
       m.addLayer({ id: 'red-fill', type: 'fill', source: 'red', paint: { 'fill-color': '#f43f5e', 'fill-opacity': 0.22 } });
       m.addLayer({ id: 'red-line', type: 'line', source: 'red', paint: { 'line-color': '#f43f5e', 'line-width': 2.5, 'line-opacity': 0.9 } });
       m.addLayer({ id: 'pickup', type: 'fill', source: 'pickup', paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.08 } });
@@ -175,6 +183,9 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
     if (!m || !ready.current) return;
     const { snap: s, myPos: me, myColor } = latest.current;
     const isHunter = s?.me?.role === 'hunter';
+    const now = latest.current.now ?? Date.now();
+    const hs = s?.heist ?? null;
+    const R = RULES.heist.objectiveM;
 
     if (s?.zone) {
       const world: [number, number][] = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
@@ -187,6 +198,18 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
     setData('next', fc(s?.nextZone ? [circle(s.nextZone.center, s.nextZone.radius)] : []));
     setData('red', fc((s?.redCircles ?? []).map((r) => circle(r.center, r.radius))));
     setData('vaults', fc((s?.vaults ?? []).map((v) => circle(v.pos, 20, { open: v.open }))));
+    setData(
+      'heist',
+      fc(
+        hs
+          ? [
+              ...hs.vaults.map((v) => circle(v.pos, R, { k: v.state, busy: v.state === 'cracking' })),
+              ...(hs.bank ? [circle(hs.bank, R, { k: 'bank', busy: false })] : []),
+              ...(hs.reboot ? [circle(hs.reboot.pos, R, { k: 'reboot', busy: hs.reboot.endsAt != null })] : []),
+            ]
+          : [],
+      ),
+    );
     setData('pickup', fc(me && s?.me && !isHunter && s.phase === 'playing' ? [circle(me, s.me.pickupRadius)] : []));
     setData('barricades', fc((s?.barricades ?? []).map((b) => line(b.a, b.b, { mine: b.ownerId === s?.me?.id }))));
     const draft = latest.current.draft;
@@ -292,20 +315,131 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
         },
       });
     }
-    // Runners see each other live all game
+    // Heist objectives and bags
     const live = new Set((s?.runnersLive ?? []).map((r) => r.id));
+    const carriers = new Set((hs?.bags ?? []).map((b) => b.carrierId).filter((x): x is string => !!x));
+    if (hs) {
+      const progress = (endsAt: number | null, totalS: number) => {
+        if (endsAt == null) return 0;
+        const total = totalS * 1000 * (s?.settings.timeScale ?? 1);
+        return Math.min(1, Math.max(0, 1 - (endsAt - now) / total));
+      };
+      for (const [i, v] of hs.vaults.entries()) {
+        const p = v.state === 'cracking' ? Math.round(progress(v.crackEndsAt, RULES.heist.crackS) * 20) / 20 : 0;
+        want.push({
+          id: 'hv-' + v.id,
+          pos: v.pos,
+          key: `${v.state}-${p}`,
+          z: 3,
+          build: () => {
+            const d = document.createElement('div');
+            d.className = `mk-hv ${v.state}`;
+            d.style.setProperty('--p', String(p));
+            const ic = document.createElement('span');
+            ic.textContent = v.state === 'cracked' ? '✅' : v.state === 'closed' ? '🔒' : v.state === 'cracking' ? '🔓' : '🔐';
+            d.appendChild(ic);
+            // Hunters and the TV only get revealed vaults, so a list index would not match the Runners' numbering
+            label(d, v.state === 'closed' ? 'Closed' : v.state === 'cracked' ? 'Cracked' : s?.me?.role === 'runner' ? `Vault ${i + 1}` : 'Vault');
+            return d;
+          },
+        });
+      }
+      if (hs.bank) {
+        want.push({
+          id: 'h-bank',
+          pos: hs.bank,
+          key: 'bank',
+          z: 3,
+          build: () => {
+            const d = document.createElement('div');
+            d.className = 'mk-hbank';
+            const ic = document.createElement('span');
+            ic.textContent = '🏦';
+            d.appendChild(ic);
+            label(d, 'Bank');
+            return d;
+          },
+        });
+      }
+      if (hs.reboot) {
+        const p = Math.round(progress(hs.reboot.endsAt, RULES.heist.rebootS) * 20) / 20;
+        const busy = hs.reboot.endsAt != null;
+        want.push({
+          id: 'h-reboot',
+          pos: hs.reboot.pos,
+          key: `reboot-${busy}-${p}`,
+          z: 3,
+          build: () => {
+            const d = document.createElement('div');
+            d.className = `mk-hreboot ${busy ? 'busy' : ''}`;
+            d.style.setProperty('--p', String(p));
+            const ic = document.createElement('span');
+            ic.textContent = '♻️';
+            d.appendChild(ic);
+            label(d, 'Reboot');
+            return d;
+          },
+        });
+      }
+      for (const b of hs.bags) {
+        if (!b.carrierId) {
+          want.push({
+            id: 'bag-' + b.id,
+            pos: b.pos,
+            key: 'bag',
+            z: 4,
+            build: () => {
+              const d = document.createElement('div');
+              d.className = 'mk-bag';
+              d.textContent = '💰';
+              return d;
+            },
+          });
+        } else if (b.carrierId !== s?.me?.id && !live.has(b.carrierId)) {
+          // the carrier is shown live to Hunters and the TV: the bag's position is the carrier
+          const pl = s?.players.find((x) => x.id === b.carrierId);
+          want.push({
+            id: 'carrier-' + b.id,
+            pos: b.pos,
+            key: `carrier-${b.carrierId}-${pl?.color}`,
+            z: 4,
+            build: () => {
+              const d = document.createElement('div');
+              d.className = 'mk mk-carrier';
+              d.style.background = pl?.color ?? '#fff';
+              d.style.color = pl?.color ?? '#fff';
+              const tag = document.createElement('span');
+              tag.className = 'bagb';
+              tag.textContent = '💰';
+              d.appendChild(tag);
+              label(d, pl?.name ?? '');
+              return d;
+            },
+          });
+        }
+      }
+    }
+    // Runners see each other live all game (in Heist: eliminated ones greyed, carriers wear a bag)
     for (const r of s?.runnersLive ?? []) {
       const pl = s?.players.find((x) => x.id === r.id);
+      const out = hs?.runners.find((x) => x.id === r.id)?.status === 'eliminated';
+      const bag = carriers.has(r.id);
       want.push({
         id: 'live-' + r.id,
         pos: r.pos,
-        key: `live-${pl?.color}`,
-        z: 2,
+        key: `live-${pl?.color}-${out}-${bag}`,
+        z: bag ? 4 : 2,
         build: () => {
           const d = document.createElement('div');
-          d.className = 'mk mk-runner';
+          d.className = `mk mk-runner ${out ? 'out' : ''} ${bag ? 'carrying' : ''}`;
           d.style.background = pl?.color ?? '#fff';
-          label(d, pl?.name ?? '');
+          if (bag) {
+            const tag = document.createElement('span');
+            tag.className = 'bagb';
+            tag.textContent = '💰';
+            d.appendChild(tag);
+          }
+          label(d, out ? `${pl?.name ?? ''} (out)` : pl?.name ?? '');
           return d;
         },
       });
@@ -379,15 +513,23 @@ export function GameMap({ snap, myPos, myColor, onTap, follow, onUserPan, fitZon
       });
     }
     if (me) {
+      const myBag = !!s?.me && carriers.has(s.me.id);
+      const myOut = !!s?.me && hs?.runners.find((x) => x.id === s.me!.id)?.status === 'eliminated';
       want.push({
         id: 'me',
         pos: me,
-        key: `me-${isHunter}-${myColor}`,
+        key: `me-${isHunter}-${myColor}-${myBag}-${myOut}`,
         z: 5,
         build: () => {
           const d = document.createElement('div');
-          d.className = `mk mk-me ${isHunter ? 'hunter' : ''}`;
+          d.className = `mk mk-me ${isHunter ? 'hunter' : ''} ${myOut ? 'out' : ''}`;
           d.style.background = isHunter ? '#F43F5E' : myColor;
+          if (myBag) {
+            const tag = document.createElement('span');
+            tag.className = 'bagb';
+            tag.textContent = '💰';
+            d.appendChild(tag);
+          }
           return d;
         },
       });

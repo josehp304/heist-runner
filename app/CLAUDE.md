@@ -52,6 +52,9 @@ It shows state from the server and sends intents. **It never decides game outcom
   `window.__trState()` returns `{ snap, results, fix }`, and `window.__trWalkTo(latLng)` walks the Demo-movement
   player. Used by `scripts/shots.ts` and `video/capture/*`.
 - Demo movement is on by default in Practice and on devices without a touch screen.
+- **Heist mode:** every Heist UI element appears only when `snap.heist`, `results.heist` or
+  `settings.game === 'heist'` is set, so Classic renders exactly as before. Runners send
+  `{t:'heist', action:'crack'|'reboot'}`; the server decides everything else.
 
 ## Commands
 

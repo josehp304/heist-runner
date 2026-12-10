@@ -15,6 +15,8 @@ If you change a rule, update this file in the same commit.
   - `series`: the Hunter role rotates by join order, so everyone hunts once; `total` accumulates across rounds.
   - `practice`: every human is a Runner against a bot Hunter ("Shade Bot") that starts at 85% of the arena radius.
     Works with 1 player.
+- Game (`settings.game`): **`classic`** (default; everything below up to "Heist mode") or **`heist`**, a team
+  mode described in [Heist mode](#heist-mode). The modes above (`quick`/`series`/`practice`) apply to Classic only.
 - The **host** is the first player to join (the room creator). Only the host changes settings, starts and
   starts a rematch. If the host leaves, the next human becomes host. In-game, the host is a normal player.
 
@@ -158,6 +160,109 @@ Hunter power-up. No crates in Practice (the bot does not use power-ups).
 - Ranking: score, then distance. Awards: **Champion** (1st), **Ghost** (Runner tagged the fewest times),
   **Apex Hunter** (best Hunter), **Marathoner** (most distance).
 - The live leaderboard shows banked points only (the bag is hidden information).
+
+## Heist mode
+
+`settings.game = 'heist'`. A **Runner team** cracks a vault and carries the loot bag to the bank; a
+**Hunter team** eliminates Runners. Keys below are under `RULES.heist`; everything not mentioned here
+(arena, zone stages and timings, head start and Hunter lock, red circles, heartbeat, Scan, Silent step,
+GPS and vehicle checks, workout stats) works as in Classic.
+
+### Teams
+
+- Needs at least 2 players. The host picks the number of Hunters (`settings.hunters`, accepted 1–11, at
+  least `minHunters` 1). At start it is clamped to `players − 1`, so there is always at least one Runner.
+  Who hunts is random.
+- Teams are fixed for the round: Runners never become Hunters through tags. `settings.mode` is ignored
+  (no Practice bot, no Series rotation).
+- There is no treasure: no coins, mystery boxes, public treasure, Hunter crates or Classic Vaults.
+
+### Objectives
+
+- **`vaults` 3 vaults**, one per zone stage, so they close one by one: vault 1 lies inside the full arena but
+  outside the first smaller circle (it closes at the first shrink, 3:00), vault 2 inside the first but outside
+  the second (closes at 6:00), vault 3 inside the second but outside the final circle (closes at 8:30). A vault
+  outside the zone is `closed` and cannot be cracked. Vaults are kept apart from each other and from the bank
+  (up to `vaultMinGapM` 80 m).
+- **One bank** (shared by the team) and **one reboot point**, both inside the final circle so they stay usable
+  to the end. The reboot point is placed away from the bank when the circle allows it.
+- All objectives spawn on public paths first, random points as the fallback.
+- Every objective has radius `objectiveM` 20 m: you act there only while standing inside it.
+
+### Crack, bag, bank
+
+- **Crack:** an active Runner inside a ready vault taps **Crack** (`{t:'heist', action:'crack'}`) and holds for
+  `crackS` 10 s, staying inside. Starting a crack **alerts everyone** (`heistAlert` with the vault's position)
+  and reveals that vault to the Hunters. Walking out, being eliminated or the vault leaving the zone cancels it
+  (`heistCancelled`, to the cracker only). One cracker per vault; a Runner holds one action at a time.
+- When the crack finishes (`heistCracked`), a **bag** appears at the vault.
+- **Bag:** an active Runner who walks over a loose bag picks it up automatically (pickup radius as for Classic
+  treasure: GPS accuracy clamped to 12–25 m, not while flagged as in a vehicle; `bagPicked`). One bag per Runner.
+  **The carrier is shown live to everyone**, Hunters included (the bag follows them on the map).
+- **Bank:** the carrier reaching the bank (within 20 m) **wins the round for the Runners immediately**. One bag
+  banked is enough.
+
+### Elimination and reboot
+
+- A Hunter tag on an active Runner (same checks as Classic: not frozen, not in a vehicle, Hunter inside the
+  zone, within `tagRangeM` 25 m, Runner not shielded) **eliminates** them (`eliminated`). There is no steal, no
+  re-tag cooldown and no Vault safety in a heist.
+- A carrier's bag drops where they were caught (pulled inside 90% of the zone, snapped to a public path within
+  `dropSnapM` 20 m when there is one) for a teammate to pick up.
+- Eliminated Runners stay Runners but cannot crack, reboot, carry, pick up or use power-ups. They are left out
+  of pings, the Hunter's tag list, Scan and the heartbeat.
+- **Reboot:** an active Runner inside the reboot point taps **Reboot** (`{t:'heist', action:'reboot'}`) and holds
+  `rebootS` 10 s. Starting a reboot alerts everyone (`heistAlert` with the reboot point's position) and reveals the
+  reboot point to the Hunters. It brings back **one** eliminated Runner, the one who has been out longest, and
+  each Runner can be rebooted **only once** per match. Leaving, being eliminated, or nobody left to reboot
+  cancels the hold. A rebooted Runner is shielded for `rebootShieldS` 30 s.
+
+### Winning
+
+| Result | When | `reason` |
+|---|---|---|
+| Runners win | a carrier reaches the bank | `banked` |
+| Hunters win | every Runner is eliminated (instant) | `eliminated` |
+| Hunters win | time runs out | `time` |
+| Hunters win early | no vault can be cracked any more (all cracked or closed) and no bag was ever made | `noVaults` |
+
+A bag, once made, stays in play (carried or on the ground) until the end, so `noVaults` only happens when no
+vault was cracked before the last one closed.
+
+### Visibility
+
+- **Runners** see every vault (with its state: ready, cracking, cracked, closed), the bank, the reboot point,
+  every bag, and each teammate's status. They see each other live, as in Classic.
+- **Hunters and the TV** see a vault only after a crack started there, the reboot point only after a reboot
+  started there, and **never the bank**. They see every bag (a carried bag at its carrier's live position) and
+  every Runner's status. Hunters see active Runners at each ping (every `pingEveryS` 60 s, 30 s in Frenzy).
+- Runners still never get a Hunter's exact position, except a camping reveal (no Vaults in a heist, so in
+  practice only their own Spyglass).
+
+### Power-ups
+
+- Each Runner starts with one random team power-up from `HEIST_POWER_UPS`: Shield, Ghost, Decoy, Barricade,
+  Jammer or Spyglass (effects as in Classic). There are no more after that (no mystery boxes). Hunters get none
+  (no crates).
+- **Barricade in a heist only affects Hunters:** a Hunter who crosses one is **frozen for `barricadeFreezeS`
+  15 s** (cannot tag) instead of losing points (`barricadeHit` with `penalty` 0 and `frozenS` 15). Runners pass
+  through any barricade freely. Frenzy changes only the ping rate (there is nothing to double).
+
+### Scores (`score`)
+
+No points are carried or banked. Result points (for XP and the results table):
+
+- Runner: `win` 200 if the Runners won + `crack` 50 per vault cracked + `bank` 150 per bag banked + `reboot` 75
+  per teammate rebooted.
+- Hunter: `win` 200 if the Hunters won + `catch` 75 per elimination.
+- `results.heist` = `{ winner, reason, vaultsCracked, bagsBanked, reboots }`; result rows add `cracks`,
+  `bagsBanked`, `reboots`.
+
+### Disconnects
+
+A Hunter gone longer than `disconnectGraceS` 60 s is replaced by a connected active Runner (as in Classic). The
+new Hunter drops any bag and stops any hold; the absent player joins the Runners **as eliminated** (a teammate
+can reboot them). If that leaves no active Runner, the Hunters win (`eliminated`).
 
 ## Fair play and GPS
 

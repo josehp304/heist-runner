@@ -1,7 +1,8 @@
 /**
  * Plays a full match against a running server with simulated phones.
- *   npm run sim -- [server=http://localhost:8787] [runners=4] [timeScale=0.25]
+ *   npm run sim -- [server=http://localhost:8787] [runners=4] [timeScale=0.25] [game=classic|heist] [hunters=1]
  * Checks fog-of-war rules on every snapshot and prints the results table.
+ * With `heist`, `runners + 1` bots join and the server makes `hunters` of them Hunters (fixed teams).
  */
 import { distance, moveToward, offset, type LatLng } from '../shared/src/geo';
 import type { ServerMsg, Snapshot, Results } from '../shared/src/types';
@@ -9,6 +10,8 @@ import type { ServerMsg, Snapshot, Results } from '../shared/src/types';
 const SERVER = process.argv[2] ?? 'http://localhost:8787';
 const RUNNERS = Number(process.argv[3] ?? 4);
 const TIME_SCALE = Number(process.argv[4] ?? 0.25);
+const HEIST = process.argv[5] === 'heist';
+const HUNTERS = Math.max(1, Math.floor(Number(process.argv[6] ?? 1)) || 1);
 const SPEED = 6; // m/s, under the 7 m/s vehicle limit
 const HOME: LatLng = { lat: 12.9716, lng: 77.5946 };
 
@@ -25,6 +28,11 @@ class Bot {
   lastPingTarget: LatLng | null = null;
   prevScores = new Map<string, number>();
   prevPingAt = 0;
+  /** heist: where crack / reboot alerts were (a Hunter may only see objectives at these) */
+  crackAlerts: LatLng[] = [];
+  rebootAlerts: LatLng[] = [];
+  /** heist (Hunter): the latest alert to run to */
+  alertTarget: LatLng | null = null;
   constructor(public name: string, public id: string, start: LatLng) {
     this.pos = start;
   }
@@ -51,6 +59,12 @@ class Bot {
     else if (msg.t === 'ev') {
       counts[msg.e.type] = (counts[msg.e.type] ?? 0) + 1;
       if (msg.e.type === 'ping' && this.snap?.me?.role === 'hunter') this.lastPingTarget = null;
+      if (msg.e.type === 'heistAlert') {
+        (msg.e.kind === 'crack' ? this.crackAlerts : this.rebootAlerts).push(msg.e.pos);
+        this.alertTarget = msg.e.pos;
+      }
+      if (msg.e.type === 'heistCancelled' && this.snap?.me && msg.e.playerId !== this.snap.me.id)
+        violations.push(`${this.name} got someone else's heistCancelled`);
     }
   }
   checkFog(s: Snapshot) {
@@ -65,6 +79,7 @@ class Bot {
       this.prevScores.set(p.id, p.score);
     }
     this.prevPingAt = pingAt;
+    if (HEIST) this.checkHeistFog(s);
     if (s.me.role === 'runner') {
       const revealed = s.feed.some((f) => /camping/.test(f.text)) || s.me.spyglassUntil > s.now;
       if (s.huntersExact.length && !revealed) violations.push(`${this.name} (runner) saw exact hunter position`);
@@ -78,6 +93,71 @@ class Bot {
       if (s.runnersLive.length) violations.push(`${this.name} (hunter) got runnersLive`);
       if (s.me.jammedUntil > s.now && s.nearbyRunners.some((r) => r.distance !== -1)) violations.push(`${this.name} (hunter) saw distances while jammed`);
     }
+  }
+  /** Heist objectives: Hunters never see the bank, and see a vault or the reboot point only after its alert. */
+  checkHeistFog(s: Snapshot) {
+    if (s.phase !== 'playing' && s.phase !== 'ended') return;
+    const h = s.heist;
+    if (!h) {
+      if (s.phase === 'playing') violations.push(`${this.name} got no heist view during a heist`);
+      return;
+    }
+    if (s.me!.role === 'hunter') {
+      if (h.bank) violations.push(`${this.name} (hunter) saw the bank`);
+      for (const v of h.vaults)
+        if (!this.crackAlerts.some((a) => distance(a, v.pos) <= 1)) violations.push(`${this.name} (hunter) saw a vault before its crack alert`);
+      if (h.reboot && !this.rebootAlerts.some((a) => distance(a, h.reboot!.pos) <= 1))
+        violations.push(`${this.name} (hunter) saw the reboot point before a reboot alert`);
+    } else if (s.phase === 'playing') {
+      if (!h.bank) violations.push(`${this.name} (runner) is missing the bank`);
+      if (!h.reboot) violations.push(`${this.name} (runner) is missing the reboot point`);
+    }
+  }
+  /** Heist bot brain: the goal for this step (null = stand still). */
+  heistGoal(s: Snapshot): LatLng | null {
+    const h = s.heist!;
+    const me = s.me!;
+    const nearest = (ps: LatLng[]) => [...ps].sort((a, b) => distance(a, this.pos) - distance(b, this.pos))[0] ?? null;
+    if (me.role === 'runner') {
+      const mine = h.runners.find((r) => r.id === me.id);
+      if (!mine || mine.status === 'eliminated') return null; // out: wait for a reboot
+      if (h.myAction) return null; // hold still until the crack or reboot finishes
+      if (mine.carrying) return h.bank;
+      const loose = nearest(h.bags.filter((b) => !b.carrierId).map((b) => b.pos));
+      if (loose) return loose;
+      // the first active non-carrier reboots a teammate who is out and was not rebooted yet
+      const needsReboot = h.runners.some((r) => r.status === 'eliminated' && !r.rebooted);
+      const rebooter = h.runners.find((r) => r.status === 'active' && !r.carrying);
+      if (needsReboot && rebooter?.id === me.id && h.reboot && h.reboot.endsAt == null) {
+        if (distance(this.pos, h.reboot.pos) <= 15) {
+          this.send({ t: 'heist', action: 'reboot' });
+          counts['send:reboot'] = (counts['send:reboot'] ?? 0) + 1;
+          return null;
+        }
+        return h.reboot.pos;
+      }
+      const vault = h.vaults.filter((v) => v.state === 'ready').sort((a, b) => distance(a.pos, this.pos) - distance(b.pos, this.pos))[0];
+      if (vault) {
+        if (distance(this.pos, vault.pos) <= 15) {
+          this.send({ t: 'heist', action: 'crack' });
+          counts['send:crack'] = (counts['send:crack'] ?? 0) + 1;
+          return null;
+        }
+        return vault.pos;
+      }
+      return s.zone?.center ?? null;
+    }
+    // Hunter: tag in range; else chase a bag carrier, then the latest alert, then the latest ping
+    const near = s.nearbyRunners[0];
+    if (near && near.distance >= 0 && near.distance <= 20) this.send({ t: 'tag', target: near.id });
+    if (me.scanReadyAt < s.now) this.send({ t: 'ability', ability: 'scan' });
+    const carrier = nearest(h.bags.filter((b) => b.carrierId).map((b) => b.pos));
+    if (carrier) return carrier;
+    if (this.alertTarget && distance(this.alertTarget, this.pos) < 5) this.alertTarget = null;
+    if (this.alertTarget) return this.alertTarget;
+    const ping = nearest(s.ping?.positions.map((p) => p.pos) ?? []);
+    if (ping) this.lastPingTarget = ping;
+    return this.lastPingTarget ?? s.zone?.center ?? null;
   }
   /** Use whatever power-up the bot holds, with a sensible target. */
   usePowerUp(s: Snapshot) {
@@ -103,6 +183,11 @@ class Bot {
     if (s.phase === 'headstart') {
       if (s.me.role === 'runner') goal = offset(HOME, (Math.random() - 0.5) * 300, (Math.random() - 0.5) * 300);
       else goal = HOME; // hunter stays put
+    } else if (s.phase === 'playing' && HEIST && s.heist) {
+      goal = this.heistGoal(s);
+      const out = s.heist.runners.find((r) => r.id === s.me!.id)?.status === 'eliminated';
+      if (s.me.powerUp && !out && !s.heist.myAction) this.usePowerUp(s);
+      if (s.zone && goal && distance(goal, s.zone.center) > s.zone.radius) goal = s.zone.center;
     } else if (s.phase === 'playing') {
       if (s.me.role === 'runner') {
         const vault = s.vaults.filter((v) => v.open).sort((a, b) => distance(a.pos, this.pos) - distance(b.pos, this.pos))[0];
@@ -138,7 +223,7 @@ async function main() {
   const host = bots[0];
   await sleep(300);
   for (const b of bots) b.send({ t: 'pos', lat: b.pos.lat, lng: b.pos.lng, acc: 6, ts: Date.now() });
-  host.send({ t: 'settings', settings: { size: 'small', mode: 'quick', timeScale: TIME_SCALE } });
+  host.send({ t: 'settings', settings: { size: 'small', mode: 'quick', timeScale: TIME_SCALE, ...(HEIST ? { game: 'heist', hunters: HUNTERS } : {}) } });
   await sleep(500);
   host.send({ t: 'start' });
 
@@ -154,7 +239,11 @@ async function main() {
     if (bots.every((b) => b.results)) break;
     if ((now - started) % 10000 < 500) {
       const s = host.snap;
-      console.log(`t=${Math.round((now - started) / 1000)}s phase=${s?.phase} zone=${Math.round(s?.zone?.radius ?? 0)}m treasures=${s?.treasures.length} events=${JSON.stringify(counts)}`);
+      const extra =
+        HEIST && s?.heist
+          ? `vaults=${s.heist.vaults.map((v) => v.state).join('/')} bags=${s.heist.bags.length} out=${s.heist.runners.filter((x) => x.status === 'eliminated').length}`
+          : `treasures=${s?.treasures.length}`;
+      console.log(`t=${Math.round((now - started) / 1000)}s phase=${s?.phase} zone=${Math.round(s?.zone?.radius ?? 0)}m ${extra} events=${JSON.stringify(counts)}`);
     }
   }
 
@@ -163,7 +252,24 @@ async function main() {
   else {
     const same = bots.every((b) => JSON.stringify(b.results?.rows.map((x) => [x.id, x.score])) === JSON.stringify(r.rows.map((x) => [x.id, x.score])));
     if (!same) violations.push('Players received different results');
-    console.table(r.rows.map((x) => ({ name: x.name, role: x.role, score: x.score, dist: x.distanceM, tags: x.role === 'hunter' ? x.tagsMade : x.tagsTaken, awards: x.awards.join(', ') })));
+    console.table(
+      r.rows.map((x) => ({
+        name: x.name,
+        role: x.role,
+        score: x.score,
+        dist: x.distanceM,
+        tags: x.role === 'hunter' ? x.tagsMade : x.tagsTaken,
+        ...(HEIST ? { cracks: x.cracks, banked: x.bagsBanked, reboots: x.reboots } : {}),
+        awards: x.awards.join(', '),
+      })),
+    );
+    if (HEIST) {
+      if (!r.heist) violations.push('Heist results are missing results.heist');
+      else console.log(`heist: ${r.heist.winner} win (${r.heist.reason}); vaults cracked ${r.heist.vaultsCracked}, bags banked ${r.heist.bagsBanked}, reboots ${r.heist.reboots}`);
+      const want = Math.min(HUNTERS, RUNNERS);
+      const got = r.rows.filter((x) => x.role === 'hunter').length;
+      if (got !== want) violations.push(`expected ${want} hunter(s), got ${got}`);
+    } else if (r.heist) violations.push('Classic results carry results.heist');
   }
   const errs = bots.flatMap((b) => b.errors.map((e) => `${b.name}: ${e}`));
   const uniqueErrs = [...new Set(errs.map((e) => e.replace(/\d+ m away/, 'N m away')))];

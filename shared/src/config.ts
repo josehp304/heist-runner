@@ -107,6 +107,24 @@ export const RULES = {
   hunterLockM: 30,
   hunterEarlyFreezeS: 15,
 
+  // Heist mode: a Runner team cracks vaults and banks a bag; Hunters eliminate Runners.
+  heist: {
+    vaults: 3,
+    /** radius of a vault, the bank and the reboot point (you must stand inside to act there) */
+    objectiveM: 20,
+    crackS: 10, // holding a vault to crack it (alerts the Hunters, reveals the vault)
+    rebootS: 10, // holding the reboot point to bring back one eliminated Runner (alerts the Hunters)
+    minHunters: 1,
+    /** where a dropped bag may land: the nearest public path point within this distance of the catch */
+    dropSnapM: 20,
+    /** a Hunter who crosses a Runner's barricade is frozen (cannot tag) this long */
+    barricadeFreezeS: 15,
+    /** a rebooted Runner is safe from tags this long */
+    rebootShieldS: 30,
+    /** result points (for XP and the results table) */
+    score: { win: 200, crack: 50, bank: 150, reboot: 75, catch: 75 },
+  },
+
   botHunterSpeed: 2.2,
   botSightM: 45,
   botTagM: 10,
@@ -118,6 +136,8 @@ export type HunterPowerUp = 'bait' | 'lockdown' | 'tracker';
 export type PowerUp = RunnerPowerUp | HunterPowerUp;
 /** Runner power-ups come from mystery boxes. */
 export const POWER_UPS: RunnerPowerUp[] = ['ghost', 'decoy', 'magnet', 'shield', 'barricade', 'flare', 'adrenaline', 'spyglass', 'jammer', 'quickbank'];
+/** In Heist every Runner starts with one of these (no treasure, so no mystery boxes). */
+export const HEIST_POWER_UPS: RunnerPowerUp[] = ['shield', 'ghost', 'decoy', 'barricade', 'jammer', 'spyglass'];
 /** Hunter power-ups come from Hunter crates. */
 export const HUNTER_POWER_UPS: HunterPowerUp[] = ['bait', 'lockdown', 'tracker'];
 /** Power-ups that need a target (a player id, a Vault id) or map points when used. */

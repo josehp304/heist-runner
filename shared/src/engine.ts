@@ -1,0 +1,1053 @@
+import { RULES, POWER_UPS, kcalFromMeters, type PowerUp, type TreasureKind } from './config';
+import {
+  bearing,
+  distance,
+  lerpPoint,
+  moveToward,
+  offset,
+  randomPointInCircle,
+  type LatLng,
+} from './geo';
+import type {
+  FeedItem,
+  GameEvent,
+  Phase,
+  PlayerPublic,
+  Results,
+  ResultRow,
+  Role,
+  Settings,
+  Snapshot,
+  Treasure,
+  Vault,
+  Zone,
+} from './types';
+
+interface Player {
+  id: string;
+  name: string;
+  color: string;
+  role: Role;
+  bot: boolean;
+  ready: boolean;
+  connected: boolean;
+  disconnectedAt: number;
+  joinOrder: number;
+
+  pos: LatLng | null;
+  acc: number;
+  lastFixAt: number;
+  speed: number;
+  fastSince: number;
+  vehicleUntil: number;
+  frozenUntil: number;
+
+  carried: number;
+  banked: number;
+  hunterPoints: number;
+  total: number; // across series rounds
+
+  distanceM: number;
+  topSpeed: number;
+  sprints: number;
+  sprinting: boolean;
+  tagsTaken: number;
+  tagsMade: number;
+  biggestBank: number;
+
+  shieldUntil: number;
+  retagUntil: number;
+  magnetUntil: number;
+  hiddenFromPing: boolean;
+  decoyNext: boolean;
+  powerUp: PowerUp | null;
+
+  vaultId: string | null;
+  vaultEnteredAt: number;
+  vaultBlockedUntil: number;
+  outside: boolean;
+  danger: boolean;
+
+  // hunter-only
+  scanReadyAt: number;
+  scanUntil: number;
+  silentUsed: boolean;
+  silentUntil: number;
+  campVaultId: string | null;
+  campSince: number;
+  revealUntil: number;
+  redCircle: LatLng | null;
+  redCircleAt: number;
+  botTarget: LatLng | null;
+}
+
+interface PublicTreasure {
+  id: string;
+  pos: LatLng;
+  spawnedAt: number;
+  revealAt: number;
+  expiresAt: number;
+  hunterNotified: boolean;
+}
+
+const COLORS = ['#FFB800', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#84CC16', '#06B6D4', '#EAB308'];
+
+export interface EngineOptions {
+  rng?: () => number;
+}
+
+export class Match {
+  phase: Phase = 'lobby';
+  settings: Settings = { size: 'medium', mode: 'quick', timeScale: 1 };
+  hostId: string | null = null;
+  round = 0;
+  hunterRotation = 0;
+
+  players = new Map<string, Player>();
+  treasures: Treasure[] = [];
+  vaults: Vault[] = [];
+  publicTreasure: PublicTreasure | null = null;
+
+  origin: LatLng | null = null;
+  zoneStages: { startAt: number; endAt: number; from: Zone; to: Zone; warned: boolean; done: boolean }[] = [];
+  baseZone: Zone | null = null;
+
+  headstartEndsAt = 0;
+  startsAt = 0;
+  endsAt = 0;
+  nextPingAt = 0;
+  nextMysteryAt = 0;
+  lastPing: { at: number; positions: { id: string; pos: LatLng; leader: boolean }[] } | null = null;
+  frenzyAnnounced = false;
+  lastTickAt = 0;
+  results: Results | null = null;
+  feed: FeedItem[] = [];
+
+  private rng: () => number;
+  private seq = 0;
+  private joinCounter = 0;
+  private events: GameEvent[] = [];
+
+  constructor(opts: EngineOptions = {}) {
+    this.rng = opts.rng ?? Math.random;
+  }
+
+  /* ---------------- helpers ---------------- */
+
+  private s(sec: number) {
+    return sec * 1000 * this.settings.timeScale;
+  }
+  private id(prefix: string) {
+    return `${prefix}${++this.seq}`;
+  }
+  private emit(e: GameEvent) {
+    this.events.push(e);
+  }
+  private log(now: number, kind: FeedItem['kind'], text: string) {
+    this.feed.push({ at: now, kind, text });
+    if (this.feed.length > 20) this.feed.shift();
+  }
+  drainEvents(): GameEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+  get runners() {
+    return [...this.players.values()].filter((p) => p.role === 'runner');
+  }
+  get hunters() {
+    return [...this.players.values()].filter((p) => p.role === 'hunter');
+  }
+  private leaderId(): string | null {
+    let best: Player | null = null;
+    for (const p of this.runners) if (!best || p.banked > best.banked) best = p;
+    return best && best.banked > 0 ? best.id : null;
+  }
+
+  /* ---------------- lobby ---------------- */
+
+  addPlayer(id: string, name: string, color?: string, now = Date.now()): Player {
+    const existing = this.players.get(id);
+    if (existing) {
+      existing.connected = true;
+      existing.name = name || existing.name;
+      if (color) existing.color = color;
+      return existing;
+    }
+    if (this.phase !== 'lobby' && this.phase !== 'ended') {
+      // late joiners join as runners
+    }
+    const p: Player = {
+      id,
+      name: name.slice(0, 16) || 'Runner',
+      color: color || COLORS[this.players.size % COLORS.length],
+      role: 'runner',
+      bot: false,
+      ready: false,
+      connected: true,
+      disconnectedAt: 0,
+      joinOrder: this.joinCounter++,
+      pos: null,
+      acc: 99,
+      lastFixAt: 0,
+      speed: 0,
+      fastSince: 0,
+      vehicleUntil: 0,
+      frozenUntil: 0,
+      carried: 0,
+      banked: 0,
+      hunterPoints: 0,
+      total: 0,
+      distanceM: 0,
+      topSpeed: 0,
+      sprints: 0,
+      sprinting: false,
+      tagsTaken: 0,
+      tagsMade: 0,
+      biggestBank: 0,
+      shieldUntil: 0,
+      retagUntil: 0,
+      magnetUntil: 0,
+      hiddenFromPing: false,
+      decoyNext: false,
+      powerUp: null,
+      vaultId: null,
+      vaultEnteredAt: 0,
+      vaultBlockedUntil: 0,
+      outside: false,
+      danger: false,
+      scanReadyAt: 0,
+      scanUntil: 0,
+      silentUsed: false,
+      silentUntil: 0,
+      campVaultId: null,
+      campSince: 0,
+      revealUntil: 0,
+      redCircle: null,
+      redCircleAt: 0,
+      botTarget: null,
+    };
+    this.players.set(id, p);
+    if (!this.hostId) this.hostId = id;
+    if (this.phase === 'headstart' || this.phase === 'playing') this.log(now, 'info', `${p.name} joined`);
+    return p;
+  }
+
+  disconnect(id: string, now = Date.now()) {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.connected = false;
+    p.disconnectedAt = now;
+    if (this.phase === 'lobby' || this.phase === 'ended') {
+      this.players.delete(id);
+      if (this.hostId === id) this.hostId = [...this.players.values()].find((x) => !x.bot)?.id ?? null;
+    }
+  }
+
+  setReady(id: string, ready: boolean) {
+    const p = this.players.get(id);
+    if (p) p.ready = ready;
+  }
+
+  updateSettings(id: string, s: Partial<Settings>) {
+    if (id !== this.hostId || (this.phase !== 'lobby' && this.phase !== 'ended')) return;
+    if (s.size && s.size in RULES.zoneRadii) this.settings.size = s.size;
+    if (s.mode && ['quick', 'series', 'practice'].includes(s.mode)) this.settings.mode = s.mode;
+    if (typeof s.timeScale === 'number' && s.timeScale >= 0.02 && s.timeScale <= 1) this.settings.timeScale = s.timeScale;
+  }
+
+  /* ---------------- start ---------------- */
+
+  start(byId: string, now = Date.now()): string | null {
+    if (byId !== this.hostId) return 'Only the host can start';
+    if (this.phase !== 'lobby' && this.phase !== 'ended') return 'Match already running';
+    const host = this.players.get(byId)!;
+    if (!host.pos) return 'Waiting for your location';
+    // remove bots from previous rounds
+    for (const p of [...this.players.values()]) if (p.bot) this.players.delete(p.id);
+    // drop stale disconnected players
+    for (const p of [...this.players.values()]) if (!p.connected) this.players.delete(p.id);
+
+    const humans = [...this.players.values()].sort((a, b) => a.joinOrder - b.joinOrder);
+    const practice = this.settings.mode === 'practice';
+    if (!practice && humans.length < 2) return 'Need at least 2 players (or use Practice)';
+
+    this.round++;
+    for (const p of humans) this.resetForRound(p);
+
+    if (practice) {
+      for (const p of humans) p.role = 'runner';
+      const bot = this.addPlayer('bot-hunter', 'Shade Bot', '#F43F5E', now);
+      bot.bot = true;
+      bot.role = 'hunter';
+      this.resetForRound(bot);
+    } else {
+      let hunterIdx: number;
+      if (this.settings.mode === 'series') hunterIdx = this.hunterRotation++ % humans.length;
+      else hunterIdx = Math.floor(this.rng() * humans.length);
+      const huntersWanted = humans.length >= 9 ? 2 : 1;
+      humans.forEach((p, i) => {
+        p.role = 'runner';
+        for (let k = 0; k < huntersWanted; k++) if (i === (hunterIdx + k) % humans.length) p.role = 'hunter';
+      });
+    }
+
+    this.origin = { ...host.pos };
+    const R = RULES.zoneRadii[this.settings.size];
+    this.baseZone = { center: { ...this.origin }, radius: R };
+
+    this.headstartEndsAt = now + this.s(RULES.headStartS);
+    this.startsAt = this.headstartEndsAt;
+    this.endsAt = this.startsAt + this.s(RULES.matchS);
+    this.nextPingAt = this.startsAt + this.s(RULES.pingEveryS);
+    this.nextMysteryAt = this.startsAt + this.s(RULES.mysteryEveryS) / 2;
+    this.frenzyAnnounced = false;
+    this.lastPing = null;
+    this.publicTreasure = null;
+    this.results = null;
+    this.feed = [];
+    this.lastTickAt = now;
+
+    // Precompute the zone schedule; each new circle lies inside the previous one.
+    this.zoneStages = [];
+    let prev: Zone = { ...this.baseZone };
+    for (const st of RULES.zoneStages) {
+      const radius = R * st.factor;
+      const center = randomPointInCircle(prev.center, Math.max(0, prev.radius - radius) * 0.9, this.rng);
+      const to = { center, radius };
+      this.zoneStages.push({
+        startAt: this.startsAt + this.s(st.startS),
+        endAt: this.startsAt + this.s(st.endS),
+        from: prev,
+        to,
+        warned: false,
+        done: false,
+      });
+      prev = to;
+    }
+
+    this.spawnVaults();
+    this.treasures = [];
+    this.refillTreasures(now);
+
+    for (const h of this.hunters) {
+      h.pos = h.bot ? offset(this.origin, 0, 0) : h.pos;
+      this.refreshRedCircle(h, now);
+    }
+
+    this.phase = 'headstart';
+    this.emit({ type: 'phase', phase: 'headstart' });
+    const hunterNames = this.hunters.map((h) => h.name).join(' & ');
+    this.log(now, 'info', `${hunterNames} is the Hunter. Runners, scatter!`);
+    return null;
+  }
+
+  private resetForRound(p: Player) {
+    Object.assign(p, {
+      carried: 0,
+      banked: 0,
+      hunterPoints: 0,
+      distanceM: 0,
+      topSpeed: 0,
+      sprints: 0,
+      sprinting: false,
+      tagsTaken: 0,
+      tagsMade: 0,
+      biggestBank: 0,
+      shieldUntil: 0,
+      retagUntil: 0,
+      magnetUntil: 0,
+      hiddenFromPing: false,
+      decoyNext: false,
+      powerUp: null,
+      vaultId: null,
+      vaultEnteredAt: 0,
+      vaultBlockedUntil: 0,
+      outside: false,
+      danger: false,
+      scanReadyAt: 0,
+      scanUntil: 0,
+      silentUsed: false,
+      silentUntil: 0,
+      campVaultId: null,
+      campSince: 0,
+      revealUntil: 0,
+      redCircle: null,
+      redCircleAt: 0,
+      botTarget: null,
+      vehicleUntil: 0,
+      frozenUntil: 0,
+      fastSince: 0,
+      ready: false,
+    } satisfies Partial<Player>);
+  }
+
+  private spawnVaults() {
+    this.vaults = [];
+    const zone = this.baseZone!;
+    for (let i = 0; i < RULES.vaultCount; i++) {
+      let pos = randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
+      for (let tries = 0; tries < 60; tries++) {
+        const cand = randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
+        // prefer vaults that survive later zones: bias first vault into the final circle
+        const finalZone = this.zoneStages.at(-1)?.to;
+        if (i === 0 && finalZone && distance(cand, finalZone.center) > finalZone.radius * 0.8) continue;
+        if (this.vaults.every((v) => distance(v.pos, cand) >= RULES.vaultMinGapM)) {
+          pos = cand;
+          break;
+        }
+      }
+      this.vaults.push({ id: this.id('v'), pos });
+    }
+  }
+
+  /* ---------------- zone ---------------- */
+
+  zoneAt(now: number): Zone | null {
+    if (!this.baseZone) return null;
+    let z: Zone = this.baseZone;
+    for (const st of this.zoneStages) {
+      if (now >= st.endAt) z = st.to;
+      else if (now >= st.startAt) {
+        const f = (now - st.startAt) / (st.endAt - st.startAt);
+        return { center: lerpPoint(st.from.center, st.to.center, f), radius: st.from.radius + (st.to.radius - st.from.radius) * f };
+      } else break;
+    }
+    return z;
+  }
+
+  private nextZone(now: number): (Zone & { at: number }) | null {
+    for (const st of this.zoneStages) {
+      if (now < st.startAt && now >= st.startAt - this.s(RULES.zoneWarnS)) return { ...st.to, at: st.startAt };
+      if (now >= st.startAt && now < st.endAt) return { ...st.to, at: st.startAt };
+    }
+    return null;
+  }
+
+  private inZone(pos: LatLng, now: number): boolean {
+    const z = this.zoneAt(now);
+    return !z || distance(pos, z.center) <= z.radius;
+  }
+
+  private vaultOpen(v: Vault, now: number) {
+    return this.inZone(v.pos, now);
+  }
+
+  /* ---------------- treasures ---------------- */
+
+  private spawnPoint(now: number, edgeBias = false): LatLng {
+    const z = this.zoneAt(now)!;
+    const nz = this.nextZone(now);
+    const target = nz ?? z; // spawn where the zone is going, so loot doesn't vanish immediately
+    let best = randomPointInCircle(target.center, target.radius * 0.9, this.rng);
+    for (let tries = 0; tries < 25; tries++) {
+      const cand = edgeBias
+        ? (() => {
+            const th = this.rng() * Math.PI * 2;
+            const r = target.radius * (0.65 + this.rng() * 0.25);
+            return offset(target.center, r * Math.cos(th), r * Math.sin(th));
+          })()
+        : randomPointInCircle(target.center, target.radius * 0.9, this.rng);
+      const farFromPlayers = [...this.players.values()].every((p) => !p.pos || distance(p.pos, cand) >= RULES.treasureMinGapM);
+      const farFromTreasure = this.treasures.every((t) => distance(t.pos, cand) >= 15);
+      if (farFromPlayers && farFromTreasure) {
+        best = cand;
+        break;
+      }
+    }
+    return best;
+  }
+
+  private pickKind(): TreasureKind {
+    const k = RULES.kinds;
+    const total = k.bronze.weight + k.silver.weight + k.gold.weight;
+    let r = this.rng() * total;
+    if ((r -= k.bronze.weight) < 0) return 'bronze';
+    if ((r -= k.silver.weight) < 0) return 'silver';
+    return 'gold';
+  }
+
+  private refillTreasures(now: number) {
+    const regular = this.treasures.filter((t) => t.kind !== 'mystery');
+    const want = Math.max(RULES.minTreasures, this.runners.length * RULES.treasuresPerRunner);
+    for (let i = regular.length; i < want; i++) {
+      const kind = this.pickKind();
+      this.treasures.push({
+        id: this.id('t'),
+        kind,
+        pos: this.spawnPoint(now, kind === 'gold'),
+        value: RULES.kinds[kind as 'bronze' | 'silver' | 'gold'].value,
+      });
+    }
+  }
+
+  /* ---------------- input ---------------- */
+
+  /** A GPS fix from a phone. Returns false if the fix was rejected. */
+  onPosition(id: string, pos: LatLng, acc: number, now = Date.now()): boolean {
+    const p = this.players.get(id);
+    if (!p || p.bot) return false;
+    if (!isFinite(pos.lat) || !isFinite(pos.lng) || Math.abs(pos.lat) > 90 || Math.abs(pos.lng) > 180) return false;
+    if (acc > RULES.maxAccuracyM) return false;
+
+    if (p.pos && p.lastFixAt) {
+      const dt = (now - p.lastFixAt) / 1000;
+      const d = distance(p.pos, pos);
+      if (dt > 0) {
+        const v = d / dt;
+        if (v > RULES.maxJumpSpeed && d > 30) return false; // GPS jump
+        p.speed = p.speed * 0.5 + v * 0.5;
+        if (p.speed > RULES.vehicleSpeed) {
+          if (!p.fastSince) p.fastSince = now;
+          if (now - p.fastSince > RULES.vehicleSustainS * 1000) p.vehicleUntil = now + 5000;
+        } else p.fastSince = 0;
+        const active = this.phase === 'playing' || this.phase === 'headstart';
+        if (active && p.speed < RULES.vehicleSpeed && d < 50) {
+          p.distanceM += d;
+          p.topSpeed = Math.max(p.topSpeed, Math.min(p.speed, RULES.vehicleSpeed));
+          if (p.speed >= RULES.sprintSpeed && !p.sprinting) {
+            p.sprinting = true;
+            p.sprints++;
+          } else if (p.speed < RULES.sprintSpeed * 0.7) p.sprinting = false;
+        }
+      }
+    }
+    p.pos = pos;
+    p.acc = acc;
+    p.lastFixAt = now;
+
+    // Hunter must stay near the start point during the head start.
+    if (this.phase === 'headstart' && p.role === 'hunter' && this.origin && distance(pos, this.origin) > RULES.hunterLockM) {
+      if (p.frozenUntil < this.startsAt) {
+        p.frozenUntil = this.startsAt + this.s(RULES.hunterEarlyFreezeS);
+        this.emit({ type: 'error', playerId: p.id, message: 'You left the start early — frozen for 15 s after the hunt begins' });
+      }
+    }
+    if (this.phase === 'playing' && p.role === 'runner') this.checkPickups(p, now);
+    return true;
+  }
+
+  pickupRadius(p: Player, now: number) {
+    const base = Math.min(RULES.pickupMaxM, Math.max(RULES.pickupMinM, p.acc));
+    return p.magnetUntil > now ? base * 2 : base;
+  }
+
+  private checkPickups(p: Player, now: number) {
+    if (!p.pos || p.vehicleUntil > now) return;
+    const r = this.pickupRadius(p, now);
+    const mult = this.isFrenzy(now) ? 2 : 1;
+    for (const t of [...this.treasures]) {
+      if (distance(p.pos, t.pos) > r) continue;
+      this.treasures = this.treasures.filter((x) => x.id !== t.id);
+      if (t.kind === 'mystery') {
+        const roll = this.rng();
+        if (roll < 0.5) {
+          const pts = Math.round(this.rng() * 10) * 10;
+          p.carried += pts * mult;
+          this.emit({ type: 'powerup', playerId: p.id, powerUp: null, points: pts * mult });
+        } else {
+          const pu = POWER_UPS[Math.floor(this.rng() * POWER_UPS.length)];
+          p.powerUp = pu;
+          this.emit({ type: 'powerup', playerId: p.id, powerUp: pu, points: 0 });
+        }
+        this.emit({ type: 'collected', playerId: p.id, kind: 'mystery', value: 0, pos: t.pos });
+      } else {
+        p.carried += t.value * mult;
+        this.emit({ type: 'collected', playerId: p.id, kind: t.kind, value: t.value * mult, pos: t.pos });
+      }
+    }
+    const pt = this.publicTreasure;
+    if (pt && distance(p.pos, pt.pos) <= r) {
+      p.carried += RULES.publicValue * mult;
+      this.emit({ type: 'collected', playerId: p.id, kind: 'public', value: RULES.publicValue * mult, pos: pt.pos });
+      this.log(now, 'public', `${p.name} grabbed the public treasure!`);
+      this.publicTreasure = null;
+    }
+    this.refillTreasures(now);
+  }
+
+  tag(hunterId: string, runnerId: string, now = Date.now()): string | null {
+    const h = this.players.get(hunterId);
+    const r = this.players.get(runnerId);
+    if (this.phase !== 'playing') return 'The hunt has not started';
+    if (!h || h.role !== 'hunter') return 'Only the Hunter can tag';
+    if (!r || r.role !== 'runner') return 'Not a runner';
+    if (h.frozenUntil > now) return 'You are frozen';
+    if (h.vehicleUntil > now) return 'Too fast — on foot only';
+    if (!h.pos || !r.pos) return 'Waiting for GPS';
+    if (!this.inZone(h.pos, now)) return 'You must be inside the zone to tag';
+    if (r.shieldUntil > now) return `${r.name} is shielded`;
+    if (r.retagUntil > now) return `${r.name} was tagged recently`;
+    if (this.vaultProtected(r, now)) return `${r.name} is safe inside a Vault`;
+    const d = distance(h.pos, r.pos);
+    if (d > RULES.tagRangeM) return `${r.name} is ${Math.round(d)} m away — get closer`;
+
+    const isLeader = this.leaderId() === r.id;
+    const stolen = Math.floor(r.carried * RULES.tagStealFraction);
+    const bounty = isLeader ? Math.round(stolen * RULES.leaderBounty) : 0;
+    r.carried -= stolen;
+    r.tagsTaken++;
+    r.shieldUntil = now + this.s(RULES.tagShieldS);
+    r.retagUntil = now + this.s(RULES.retagCooldownS);
+    r.hiddenFromPing = true;
+    h.hunterPoints += stolen + bounty + RULES.tagBonus;
+    h.tagsMade++;
+    this.emit({ type: 'tagged', hunterId: h.id, runnerId: r.id, stolen, bounty });
+    this.log(now, 'tag', `${h.name} tagged ${r.name} (+${stolen + bounty + RULES.tagBonus})`);
+    return null;
+  }
+
+  private vaultProtected(r: Player, now: number) {
+    if (!r.vaultId) return false;
+    const v = this.vaults.find((x) => x.id === r.vaultId);
+    return !!v && this.vaultOpen(v, now) && now - r.vaultEnteredAt <= this.s(RULES.vaultMaxStayS);
+  }
+
+  useAbility(id: string, ability: 'scan' | 'silent', now = Date.now()): string | null {
+    const h = this.players.get(id);
+    if (!h || h.role !== 'hunter') return 'Hunter only';
+    if (this.phase !== 'playing') return 'The hunt has not started';
+    if (ability === 'scan') {
+      if (h.scanReadyAt > now) return 'Scan is recharging';
+      h.scanReadyAt = now + this.s(RULES.scanCooldownS);
+      h.scanUntil = now + this.s(RULES.scanShowS);
+      return null;
+    }
+    if (h.silentUsed) return 'Silent step already used';
+    h.silentUsed = true;
+    h.silentUntil = now + this.s(RULES.silentStepS);
+    return null;
+  }
+
+  usePowerUp(id: string, now = Date.now()): string | null {
+    const p = this.players.get(id);
+    if (!p || !p.powerUp) return 'No power-up';
+    if (this.phase !== 'playing') return 'The hunt has not started';
+    switch (p.powerUp) {
+      case 'ghost':
+        p.hiddenFromPing = true;
+        break;
+      case 'decoy':
+        p.decoyNext = true;
+        break;
+      case 'magnet':
+        p.magnetUntil = now + this.s(RULES.magnetS);
+        break;
+      case 'shield':
+        p.shieldUntil = now + this.s(RULES.shieldS);
+        break;
+    }
+    p.powerUp = null;
+    return null;
+  }
+
+  /* ---------------- tick ---------------- */
+
+  isFrenzy(now: number) {
+    return this.phase === 'playing' && now >= this.endsAt - this.s(RULES.frenzyS);
+  }
+
+  tick(now = Date.now()) {
+    const dt = Math.max(0, Math.min(2, (now - this.lastTickAt) / 1000));
+    this.lastTickAt = now;
+
+    // replace a Hunter who has been gone too long
+    if (this.phase === 'headstart' || this.phase === 'playing') {
+      for (const h of this.hunters) {
+        if (!h.bot && !h.connected && now - h.disconnectedAt > RULES.disconnectGraceS * 1000) {
+          const sub = this.runners.filter((r) => r.connected).sort((a, b) => a.banked + a.carried - (b.banked + b.carried))[0];
+          if (sub) {
+            h.role = 'runner';
+            sub.role = 'hunter';
+            this.refreshRedCircle(sub, now);
+            this.log(now, 'info', `${sub.name} is now the Hunter`);
+          }
+        }
+      }
+    }
+
+    if (this.phase === 'headstart') {
+      if (now >= this.headstartEndsAt) {
+        this.phase = 'playing';
+        this.emit({ type: 'phase', phase: 'playing' });
+        this.log(now, 'info', 'The hunt is on!');
+      } else return;
+    }
+    if (this.phase !== 'playing') return;
+
+    if (now >= this.endsAt) return this.finish(now);
+
+    // zone warnings & shrink events
+    for (const st of this.zoneStages) {
+      if (!st.warned && now >= st.startAt - this.s(RULES.zoneWarnS)) {
+        st.warned = true;
+        this.emit({ type: 'zoneNext', at: st.startAt });
+        this.log(now, 'zone', 'The zone will shrink in 30 s');
+      }
+      if (!st.done && now >= st.startAt) {
+        st.done = true;
+        this.emit({ type: 'zoneShrink' });
+      }
+    }
+    const zone = this.zoneAt(now)!;
+
+    // remove loot that fell outside the zone
+    const before = this.treasures.length;
+    this.treasures = this.treasures.filter((t) => distance(t.pos, zone.center) <= zone.radius);
+    if (this.treasures.length !== before) this.refillTreasures(now);
+
+    // mystery boxes
+    if (now >= this.nextMysteryAt) {
+      this.nextMysteryAt = now + this.s(RULES.mysteryEveryS);
+      this.treasures.push({ id: this.id('m'), kind: 'mystery', pos: this.spawnPoint(now), value: 0 });
+    }
+
+    // frenzy
+    if (!this.frenzyAnnounced && this.isFrenzy(now)) {
+      this.frenzyAnnounced = true;
+      this.emit({ type: 'frenzy' });
+      this.log(now, 'frenzy', 'FRENZY! Double treasure, pings every 30 s');
+    }
+
+    // pings
+    if (now >= this.nextPingAt) this.doPing(now);
+
+    // public treasure lifecycle
+    const pt = this.publicTreasure;
+    if (pt) {
+      if (now >= pt.expiresAt) this.publicTreasure = null;
+      else if (!pt.hunterNotified && now >= pt.revealAt) {
+        pt.hunterNotified = true;
+        this.emit({ type: 'publicTreasure', forRole: 'hunter' });
+      }
+    }
+
+    // bots
+    for (const h of this.hunters) if (h.bot) this.tickBot(h, now, dt);
+
+    // per-runner state
+    for (const r of this.runners) {
+      if (!r.pos) continue;
+      // outside zone drain
+      r.outside = distance(r.pos, zone.center) > zone.radius;
+      if (r.outside) r.carried = Math.max(0, r.carried - RULES.outsideDrainPerS * dt);
+
+      // vault banking
+      const v = this.vaults.find((x) => this.vaultOpen(x, now) && distance(x.pos, r.pos!) <= RULES.vaultRadiusM);
+      if (v && r.vaultBlockedUntil <= now) {
+        if (r.vaultId !== v.id) {
+          r.vaultId = v.id;
+          r.vaultEnteredAt = now;
+        }
+        const stay = now - r.vaultEnteredAt;
+        if (stay >= this.s(RULES.bankHoldS) && r.carried >= 1) {
+          const amt = Math.floor(r.carried);
+          r.banked += amt;
+          r.biggestBank = Math.max(r.biggestBank, amt);
+          r.carried = 0;
+          this.emit({ type: 'banked', playerId: r.id, amount: amt });
+          this.log(now, 'bank', `${r.name} banked ${amt}`);
+        }
+        if (stay > this.s(RULES.vaultMaxStayS)) {
+          r.vaultBlockedUntil = now + this.s(RULES.vaultCooldownS);
+          r.vaultId = null;
+          this.emit({ type: 'error', playerId: r.id, message: 'Vault time is up — leave for 30 s' });
+        }
+      } else if (!v) {
+        r.vaultId = null;
+      }
+
+      // heartbeat
+      const near = this.hunters.some((h) => h.pos && distance(h.pos, r.pos!) <= RULES.heartbeatM);
+      if (near !== r.danger) {
+        r.danger = near;
+        this.emit({ type: 'heartbeat', playerId: r.id, on: near });
+      }
+    }
+
+    // hunters: red circle refresh + vault camping
+    for (const h of this.hunters) {
+      if (!h.pos) continue;
+      if (now - h.redCircleAt >= this.s(RULES.redCircleRefreshS) && h.silentUntil <= now) this.refreshRedCircle(h, now);
+      // red circle must always contain the hunter; refresh early if they walked out of it
+      if (h.redCircle && distance(h.redCircle, h.pos) > RULES.redCircleRadiusM && h.silentUntil <= now) this.refreshRedCircle(h, now);
+
+      const camp = this.vaults.find((v) => this.vaultOpen(v, now) && distance(v.pos, h.pos!) <= RULES.vaultCampM);
+      if (camp) {
+        if (h.campVaultId !== camp.id) {
+          h.campVaultId = camp.id;
+          h.campSince = now;
+        } else if (now - h.campSince > this.s(RULES.vaultCampS) && h.revealUntil < now) {
+          h.revealUntil = now + this.s(RULES.campRevealS);
+          h.campSince = now;
+          this.emit({ type: 'reveal', hunterId: h.id });
+          this.log(now, 'info', `${h.name} was caught camping a Vault — revealed!`);
+        }
+      } else h.campVaultId = null;
+    }
+  }
+
+  private refreshRedCircle(h: Player, now: number) {
+    if (!h.pos) return;
+    const off = randomPointInCircle(h.pos, RULES.redCircleRadiusM * 0.85, this.rng);
+    h.redCircle = off;
+    h.redCircleAt = now;
+  }
+
+  private doPing(now: number) {
+    const leader = this.leaderId();
+    const positions: { id: string; pos: LatLng; leader: boolean }[] = [];
+    for (const r of this.runners) {
+      if (!r.pos) continue;
+      if (r.hiddenFromPing) {
+        r.hiddenFromPing = false;
+        continue;
+      }
+      let pos = r.pos;
+      if (r.decoyNext) {
+        r.decoyNext = false;
+        const d = RULES.decoyMinM + this.rng() * (RULES.decoyMaxM - RULES.decoyMinM);
+        const th = this.rng() * Math.PI * 2;
+        pos = offset(r.pos, d * Math.cos(th), d * Math.sin(th));
+      }
+      positions.push({ id: r.id, pos, leader: r.id === leader });
+    }
+    this.lastPing = { at: now, positions };
+    const every = this.isFrenzy(now) ? RULES.pingEveryFrenzyS : RULES.pingEveryS;
+    this.nextPingAt = now + this.s(every);
+    this.emit({ type: 'ping', at: now });
+
+    // public treasure spawns with every ping
+    this.publicTreasure = {
+      id: this.id('p'),
+      pos: this.spawnPoint(now),
+      spawnedAt: now,
+      revealAt: now + this.s(RULES.publicHunterDelayS),
+      expiresAt: now + this.s(RULES.publicLifeS),
+      hunterNotified: false,
+    };
+    this.emit({ type: 'publicTreasure', forRole: 'runner' });
+    this.log(now, 'public', 'Public treasure spotted!');
+
+    // bot hunters head to the nearest pinged runner
+    for (const h of this.hunters) {
+      if (!h.bot || !h.pos) continue;
+      let best: LatLng | null = null;
+      for (const p of positions) if (!best || distance(h.pos, p.pos) < distance(h.pos, best)) best = p.pos;
+      h.botTarget = best;
+    }
+  }
+
+  private tickBot(h: Player, now: number, dt: number) {
+    if (!h.pos) h.pos = this.origin ? { ...this.origin } : null;
+    if (!h.pos) return;
+    // chase any runner it can "see"
+    let target: Player | null = null;
+    for (const r of this.runners) {
+      if (!r.pos || r.shieldUntil > now || r.retagUntil > now) continue;
+      const d = distance(h.pos, r.pos);
+      if (d <= RULES.botSightM && (!target || d < distance(h.pos, target.pos!))) target = r;
+    }
+    const zone = this.zoneAt(now)!;
+    let goal = target?.pos ?? h.botTarget ?? zone.center;
+    if (!target && h.botTarget && distance(h.pos, h.botTarget) < 5) h.botTarget = null;
+    if (distance(goal, zone.center) > zone.radius) goal = zone.center;
+    const before = h.pos;
+    h.pos = moveToward(h.pos, goal, RULES.botHunterSpeed * dt);
+    h.distanceM += distance(before, h.pos);
+    h.lastFixAt = now;
+    if (target && target.pos && distance(h.pos, target.pos) <= RULES.botTagM) this.tag(h.id, target.id, now);
+  }
+
+  private finish(now: number) {
+    this.phase = 'ended';
+    const rows: ResultRow[] = [...this.players.values()].map((p) => {
+      const score = p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked + p.carried * 0.5);
+      p.total += score;
+      return {
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        role: p.role,
+        score,
+        total: p.total,
+        distanceM: Math.round(p.distanceM),
+        topSpeed: Math.round(p.topSpeed * 10) / 10,
+        sprints: p.sprints,
+        kcal: kcalFromMeters(p.distanceM),
+        tagsTaken: p.tagsTaken,
+        tagsMade: p.tagsMade,
+        awards: [],
+      };
+    });
+    rows.sort((a, b) => b.score - a.score || b.distanceM - a.distanceM);
+    const award = (name: string, pick: (r: ResultRow[]) => ResultRow | undefined) => {
+      const w = pick(rows);
+      if (w) w.awards.push(name);
+    };
+    award('Champion', (r) => r[0]);
+    award('Ghost', (r) => [...r].filter((x) => x.role === 'runner').sort((a, b) => a.tagsTaken - b.tagsTaken || b.score - a.score)[0]);
+    award('Apex Hunter', (r) => [...r].filter((x) => x.role === 'hunter').sort((a, b) => b.score - a.score)[0]);
+    award('Marathoner', (r) => [...r].sort((a, b) => b.distanceM - a.distanceM)[0]);
+    this.results = { round: this.round, rows };
+    this.publicTreasure = null;
+    this.emit({ type: 'phase', phase: 'ended' });
+  }
+
+  /* ---------------- views ---------------- */
+
+  publicPlayers(now: number): PlayerPublic[] {
+    return [...this.players.values()]
+      .sort((a, b) => a.joinOrder - b.joinOrder)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        color: p.color,
+        role: p.role,
+        score: p.role === 'hunter' ? Math.round(p.hunterPoints) : Math.round(p.banked),
+        connected: p.connected || p.bot,
+        bot: p.bot || undefined,
+        isHost: p.id === this.hostId,
+        ready: p.ready,
+      }))
+;
+  }
+
+  /** The fog-of-war filter: each player only ever receives what their role may see. */
+  viewFor(id: string, now = Date.now()): Snapshot {
+    const p = this.players.get(id) ?? null;
+    const zone = this.zoneAt(now);
+    const isHunter = p?.role === 'hunter';
+    const active = this.phase === 'playing' || this.phase === 'headstart';
+    const showPing = this.lastPing && now - this.lastPing.at < this.s(RULES.pingVisibleS) + 2000;
+
+    let scanBearing: number | null = null;
+    if (p && isHunter && p.scanUntil > now && p.pos) {
+      let best: Player | null = null;
+      for (const r of this.runners) if (r.pos && (!best || distance(p.pos, r.pos) < distance(p.pos, best.pos!))) best = r;
+      if (best?.pos) scanBearing = bearing(p.pos, best.pos);
+    }
+
+    const pt = this.publicTreasure;
+    const publicTreasure = pt
+      ? {
+          id: pt.id,
+          pos: !isHunter || now >= pt.revealAt ? pt.pos : null,
+          revealAt: pt.revealAt,
+          expiresAt: pt.expiresAt,
+        }
+      : null;
+
+    let bankProgress = 0;
+    if (p?.vaultId && p.role === 'runner') bankProgress = Math.min(1, (now - p.vaultEnteredAt) / this.s(RULES.bankHoldS));
+
+    return {
+      now,
+      phase: this.phase,
+      settings: this.settings,
+      hostId: this.hostId,
+      round: this.round,
+      headstartEndsAt: this.headstartEndsAt,
+      startsAt: this.startsAt,
+      endsAt: this.endsAt,
+      frenzy: this.isFrenzy(now),
+      me: p
+        ? {
+            id: p.id,
+            role: p.role,
+            pos: p.pos,
+            carried: Math.floor(p.carried),
+            banked: p.banked,
+            hunterPoints: Math.round(p.hunterPoints),
+            distanceM: Math.round(p.distanceM),
+            shieldUntil: p.shieldUntil,
+            magnetUntil: p.magnetUntil,
+            powerUp: p.powerUp,
+            vehicleUntil: p.vehicleUntil,
+            frozenUntil: p.frozenUntil,
+            bankProgress,
+            vaultBlockedUntil: p.vaultBlockedUntil,
+            outside: p.outside,
+            danger: p.danger,
+            scanReadyAt: p.scanReadyAt,
+            scanUntil: p.scanUntil,
+            scanBearing,
+            silentUsed: p.silentUsed,
+            silentUntil: p.silentUntil,
+            hiddenFromPing: p.hiddenFromPing,
+            decoyNext: p.decoyNext,
+            pickupRadius: this.pickupRadius(p, now),
+          }
+        : null,
+      players: this.publicPlayers(now),
+      zone: active ? zone : null,
+      nextZone: active ? this.nextZone(now) : null,
+      nextPingAt: this.nextPingAt,
+      ping: active && showPing ? this.lastPing : null,
+      treasures: active && this.phase === 'playing' ? this.treasures : [],
+      publicTreasure: active ? publicTreasure : null,
+      vaults: active ? this.vaults.map((v) => ({ ...v, open: this.vaultOpen(v, now) })) : [],
+      redCircles: active
+        ? this.hunters
+            .filter((h) => h.redCircle && (h.id !== id || isHunter))
+            .map((h) => ({ hunterId: h.id, center: h.redCircle!, radius: RULES.redCircleRadiusM }))
+        : [],
+      huntersExact: active
+        ? this.hunters
+            .filter((h) => h.pos && (h.id === id || (isHunter && h.id !== id) || h.revealUntil > now))
+            .map((h) => ({ id: h.id, pos: h.pos! }))
+        : [],
+      outsideRunners:
+        active && isHunter ? this.runners.filter((r) => r.outside && r.pos).map((r) => ({ id: r.id, pos: r.pos! })) : [],
+      nearbyRunners:
+        active && isHunter && p?.pos
+          ? this.runners
+              .filter((r) => r.pos && distance(r.pos, p.pos!) <= RULES.tagRangeM * 2)
+              .map((r) => ({ id: r.id, name: r.name, distance: Math.round(distance(r.pos!, p.pos!)) }))
+              .sort((a, b) => a.distance - b.distance)
+          : [],
+      feed: this.feed.slice(-6),
+    };
+  }
+
+  /* ---------------- persistence ---------------- */
+
+  toJSON() {
+    return {
+      phase: this.phase,
+      settings: this.settings,
+      hostId: this.hostId,
+      round: this.round,
+      hunterRotation: this.hunterRotation,
+      players: [...this.players.values()],
+      treasures: this.treasures,
+      vaults: this.vaults,
+      publicTreasure: this.publicTreasure,
+      origin: this.origin,
+      zoneStages: this.zoneStages,
+      baseZone: this.baseZone,
+      headstartEndsAt: this.headstartEndsAt,
+      startsAt: this.startsAt,
+      endsAt: this.endsAt,
+      nextPingAt: this.nextPingAt,
+      nextMysteryAt: this.nextMysteryAt,
+      lastPing: this.lastPing,
+      frenzyAnnounced: this.frenzyAnnounced,
+      results: this.results,
+      feed: this.feed,
+      seq: this.seq,
+      joinCounter: this.joinCounter,
+    };
+  }
+
+  static fromJSON(data: ReturnType<Match['toJSON']>, opts: EngineOptions = {}): Match {
+    const m = new Match(opts);
+    const { players, seq, joinCounter, ...rest } = data;
+    Object.assign(m, rest);
+    m.players = new Map(players.map((p) => [p.id, { ...p, connected: p.bot }]));
+    m.seq = seq;
+    m.joinCounter = joinCounter;
+    m.lastTickAt = Date.now();
+    return m;
+  }
+}

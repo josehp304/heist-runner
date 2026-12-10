@@ -1,0 +1,26 @@
+{
+  "name": "treasure-rush",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "app"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,app -c red,yellow \"npm run dev -w server\" \"npm run dev -w app\"",
+    "test": "npm test -w shared",
+    "sim": "tsx scripts/sim.ts",
+    "build": "npm run build -w app"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.15",
+    "ws": "^8.23.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261207.1": true
+  }
+}

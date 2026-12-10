@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8787 --ip 0.0.0.0",
-    "deploy": "wrangler deploy"
+    "deploy": "npm run build -w @tr/app --prefix .. && wrangler deploy",
+    "predev": "node -e \"require('fs').mkdirSync('../app/dist',{recursive:true})\""
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",

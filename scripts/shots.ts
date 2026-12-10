@@ -99,6 +99,11 @@ async function main() {
   await p2.getByRole('button', { name: /i'm ready/i }).click();
   await sleep(800);
   await shot(host, '03-lobby');
+  await host.getByRole('button', { name: 'How to play' }).click();
+  await sleep(900);
+  await shot(host, '03b-how-to-play');
+  await host.getByRole('button', { name: /got it/i }).click();
+  await sleep(500);
 
   // speed the match up (dev hook) and start
   await host.evaluate(() => (window as any).__trSend({ t: 'settings', settings: { timeScale: 0.3, size: 'small' } }));

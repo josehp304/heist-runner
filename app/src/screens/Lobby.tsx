@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import QRCode from 'qrcode';
 import type { ArenaSize, ClientMsg, Mode, Snapshot } from '@shared/types';
 import { Avatar } from '../components/bits';
+import { RulesSheet } from '../components/Rules';
 import { sfx } from '../lib/fx';
 
 const spring = { type: 'spring' as const, stiffness: 500, damping: 28 };
@@ -29,6 +30,7 @@ export function Lobby({
   onLeave: () => void;
 }) {
   const [qr, setQr] = useState('');
+  const [rules, setRules] = useState(false);
   const link = `${location.origin}/?room=${code}`;
   useEffect(() => {
     QRCode.toDataURL(link, { margin: 1, width: 360, color: { dark: '#0F172A', light: '#FFFFFF' } }).then(setQr);
@@ -65,9 +67,14 @@ export function Lobby({
           <div className="eyebrow" style={{ color: '#94a3b8' }}>
             {practice ? 'Practice room' : 'Room code'}
           </div>
-          <button className="btn ghost small" onClick={share}>
-            Share
-          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn ghost small" onClick={() => setRules(true)} aria-label="How to play">
+              ?
+            </button>
+            <button className="btn ghost small" onClick={share}>
+              Share
+            </button>
+          </div>
         </div>
 
         <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring} className="room-code">
@@ -177,6 +184,7 @@ export function Lobby({
           )}
         </div>
       </div>
+      <AnimatePresence>{rules && <RulesSheet onClose={() => setRules(false)} />}</AnimatePresence>
     </div>
   );
 }

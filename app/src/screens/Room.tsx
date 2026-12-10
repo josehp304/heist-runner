@@ -32,6 +32,7 @@ export function Room({
   const [simulate, setSimulate] = useState(practice || !isTouch());
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [bagBump, setBagBump] = useState(0);
+  const [gain, setGain] = useState<{ id: number; value: number } | null>(null);
   const [shake, setShake] = useState(0);
   const [connection, setConnection] = useState('connecting');
 
@@ -134,6 +135,7 @@ export function Room({
         sfx.collect(e.kind === 'gold' || e.kind === 'public');
         haptic('light');
         setBagBump((x) => x + 1);
+        if (e.value > 0) setGain({ id: Date.now(), value: e.value });
         if (e.kind === 'public') {
           roundStats.current.publicGrabs++;
           toast(`💎 Public treasure! +${e.value}`, 'gold');
@@ -274,6 +276,7 @@ export function Room({
         onTap={walkTo}
         toasts={toasts}
         bagBump={bagBump}
+        gain={gain}
         shake={shake}
         simulate={simulate}
         connection={connection}

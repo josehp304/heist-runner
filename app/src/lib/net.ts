@@ -1,8 +1,10 @@
 import type { ClientMsg, ServerMsg } from '@shared/types';
 
 /** Where the game server lives. Override at build time with VITE_SERVER_URL. */
+// In production the same Worker serves the app and the API, so the origin is the server.
 export const SERVER_URL: string =
-  (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8787`;
+  (import.meta.env.VITE_SERVER_URL as string | undefined) ??
+  (import.meta.env.DEV ? `${location.protocol}//${location.hostname}:8787` : location.origin);
 
 export async function createRoom(): Promise<string> {
   const r = await fetch(`${SERVER_URL}/api/new`);

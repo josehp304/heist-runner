@@ -11,7 +11,9 @@
     "dev": "concurrently -n server,app -c red,yellow \"npm run dev -w server\" \"npm run dev -w app\"",
     "test": "npm test -w shared",
     "sim": "tsx scripts/sim.ts",
-    "build": "npm run build -w app"
+    "build": "npm run build -w app",
+    "deploy": "npm run build -w app && npm exec -w server -- wrangler deploy",
+    "shots": "tsx scripts/shots.ts"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2",

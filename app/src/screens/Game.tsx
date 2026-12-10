@@ -24,6 +24,7 @@ export function Game({
   onTap,
   toasts,
   bagBump,
+  gain,
   shake,
   simulate,
   connection,
@@ -36,6 +37,7 @@ export function Game({
   onTap: (p: LatLng) => void;
   toasts: Toast[];
   bagBump: number;
+  gain: { id: number; value: number } | null;
   shake: number;
   simulate: boolean;
   connection: string;
@@ -281,7 +283,24 @@ export function Game({
         )}
       </AnimatePresence>
 
-      {blind && revealSeen && (
+      {gain && Date.now() - gain.id < 1200 && (
+        <div key={gain.id} className="burst" style={{ left: '22%', bottom: 'calc(130px + var(--safe-bottom))' }}>
+          +{gain.value}
+        </div>
+      )}
+
+      {/* 3-2-1 before the hunt starts */}
+      <AnimatePresence>
+        {headstart && timeLeft <= 3000 && timeLeft > 0 && (
+          <motion.div key={Math.ceil(timeLeft / 1000)} className="overlay" style={{ background: 'transparent', backdropFilter: 'none', pointerEvents: 'none', zIndex: 50 }} initial={{ opacity: 0, scale: 2.2 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ type: 'spring', stiffness: 380, damping: 20 }}>
+            <div className="big-count num" style={{ fontSize: 160, color: isHunter ? '#F43F5E' : '#FFB800', textShadow: '0 8px 0 rgba(0,0,0,0.35)' }}>
+              {Math.ceil(timeLeft / 1000)}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {blind && revealSeen && timeLeft > 3000 && (
         <div className="overlay" style={{ background: 'rgba(2,6,23,0.92)' }}>
           <div style={{ textAlign: 'center', color: '#fff' }}>
             <div style={{ fontSize: 64 }}>🙈</div>

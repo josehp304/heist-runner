@@ -14,6 +14,8 @@ export interface Look {
   hairColor?: string;
   accent?: string; // headband / hood rim
   backpack?: string;
+  /** a bandit eye mask (Heist crew); the eyes are drawn on top of it */
+  mask?: string;
 }
 
 export interface Pose {
@@ -36,6 +38,11 @@ export const LOOKS: Record<string, Look> = {
   ben: { skin: P.skin2, shirt: P.mint, pants: '#334155', shoes: '#0F172A', hair: 'swoop', hairColor: '#F97316' },
   chi: { skin: '#E8B48F', shirt: P.violet, pants: '#0EA5E9', shoes: '#1E293B', hair: 'bun', hairColor: '#111827' },
   hunter: { skin: P.skin3, shirt: P.crimson, pants: '#1E293B', shoes: '#0F172A', hair: 'hood', hairColor: '#111827', accent: P.crimsonDeep },
+  // Heist: the Runner crew wears bandit masks; a second Hunter in a darker hood
+  miaHeist: { skin: P.skin1, shirt: P.gold, pants: '#2563EB', shoes: '#1E293B', hair: 'puff', hairColor: '#1F1A17', accent: P.crimson, backpack: '#EC4899', mask: '#1F2937' },
+  benHeist: { skin: P.skin2, shirt: P.mint, pants: '#334155', shoes: '#0F172A', hair: 'swoop', hairColor: '#F97316', mask: '#1F2937' },
+  chiHeist: { skin: '#E8B48F', shirt: P.violet, pants: '#0EA5E9', shoes: '#1E293B', hair: 'bun', hairColor: '#111827', mask: '#1F2937' },
+  hunter2: { skin: P.skin2, shirt: '#BE123C', pants: '#0F172A', shoes: '#0F172A', hair: 'hood', hairColor: '#111827', accent: '#881337' },
 };
 
 const Limb: React.FC<{ x: number; y: number; angle: number; len: number; w: number; color: string; end?: string; endR?: number; sleeve?: string }> = ({
@@ -113,6 +120,12 @@ export const Character: React.FC<{ look: Look; pose?: Pose; x?: number; y?: numb
           {look.hair === 'short' && <path d="M -64 -290 Q -64 -346 0 -346 Q 64 -346 64 -290 Q 30 -312 -64 -290 Z" fill={hc} />}
           {look.hair === 'bun' && <path d="M -64 -280 Q -66 -344 0 -344 Q 66 -344 64 -280 Q 50 -320 0 -318 Q -50 -320 -64 -280 Z" fill={hc} />}
           {look.hair === 'puff' && look.accent && <rect x={-66} y={-318} width={132} height={18} rx={9} fill={look.accent} />}
+          {look.mask && (
+            <g>
+              <path d="M 62 -272 Q 92 -284 100 -262 Q 84 -262 62 -256 Z" fill={look.mask} />
+              <rect x={-68} y={-292} width={136} height={46} rx={22} fill={look.mask} />
+            </g>
+          )}
           {/* eyes */}
           {[-24, 26].map((ex) => (
             <g key={ex}>

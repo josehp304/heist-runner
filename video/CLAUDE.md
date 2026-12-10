@@ -1,11 +1,13 @@
 # video/: promo videos (Remotion)
 
-Two compositions:
+Three compositions:
 
 - **`Teaser`** (31 s, the main one): a Duolingo-style illustrated motion-graphics piece. Flat vector characters
   with jointed limbs, a camera that keeps moving, and every shot transforming into the next. The app's UI (HUD
   bar, coins, Vault, ping rings, red circle, TAG, results cards) is redrawn as vector art. Code: `src/teaser/`.
 - **`Promo`** (71 s): the earlier product walkthrough built from real UI screenshots in phone frames. Code: `src/scenes/`.
+- **`HeistTeaser`** (30.5 s): the same illustrated style and assets as `Teaser`, telling the Heist (team) mode
+  story. Code: `src/heist/`.
 
 ## Teaser (`src/teaser/`)
 
@@ -38,6 +40,33 @@ The workout numbers come from `public/ui/results.json` (the captured match).
 
 Render: `npx remotion render src/index.ts Teaser out/treasure-rush-teaser.mp4` (about 2 minutes).
 Check a frame: `npx remotion still src/index.ts Teaser out/f.png --frame=500`.
+
+## Heist teaser (`src/heist/`)
+
+Reuses the Teaser's rig, props, map, stage/camera and Pip, so it looks like the same piece. Nine shots, each turning
+into the next (lengths in `HeistTeaser.tsx`, every cut on the 120 BPM beat):
+phone + HEIST slam → crew (masked Runners) vs Hunters → the plan map (vaults hidden from Hunters) → crack + ALARM →
+grab the bag, SPOTTED → whip pan into a dusk chase: TAG, bag drops, a teammate scoops it → reboot pad → bank:
+BANKED → RUNNERS WIN → reverse dive into the phone, logo + HEIST MODE + URL.
+
+| Path | What it is |
+|---|---|
+| `HeistTeaser.tsx` | Shot order/lengths, music ducking, voice-over placement |
+| `voiceover.ts` | VO lines (ElevenLabs "Elodie", eleven_v4; `public/audio/vo/heist-take1.mp3`, take2 spare) cut by word timestamps; `at` = seconds in the teaser |
+| `props.tsx` | Palette `H` and Heist props: `MoneyBag`, `Siren`, `ProgressRing`, `RebootPad`, `Pin`, `EyeSlash`, `BankIcon`, `AlarmPhone` |
+| `shots/Intro.tsx` | 1 phone (dusk sunburst, Pip, HEIST slam → green fill) · 2 crew vs Hunters (→ white) · 3 plan map (→ mint) |
+| `shots/Crack.tsx` | 4 vault crack + alarm (→ gold) · 5 bag grab → SPOTTED → whip pan (smears into the sunset) |
+| `shots/Relay.tsx` | 6 dusk chase: TAG, bag drop, Ben's pickup (→ white) · 7 reboot pad (→ white) |
+| `shots/Bank.tsx` | 8 bank + RUNNERS WIN (`BankScene f` is pure, so 9 can show its last frame) · 9 end card |
+
+Shared additions in `src/teaser/` (backwards compatible): `Look.mask` (bandit mask) with `LOOKS.miaHeist/benHeist/
+chiHeist/hunter2`, and `HudBar tone="light"` (the app's current white HUD).
+
+**Sound:** `audio/make-heist-audio.ts` (`npm run audio:heist`) → `public/audio/heist-music.wav` + `heist-sfx.wav`:
+a caper groove with a two-tone siren for the alarm, a stop on the TAG hit and a fanfare on RUNNERS WIN; cues are by
+global frame (shot starts 0, 90, 195, 300, 405, 495, 630, 705, 810). Move a cue when you move its beat.
+
+Render: `npx remotion render src/index.ts HeistTeaser out/treasure-rush-heist-teaser.mp4` (about 2 minutes).
 
 ## Promo (`src/scenes/`)
 

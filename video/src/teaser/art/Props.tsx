@@ -162,7 +162,7 @@ export const Rings: React.FC<{ x: number; y: number; t: number; max: number; col
 /* ---------------- UI pieces redrawn from the app ---------------- */
 
 /** The game's top HUD bar (TIME / BAG or BANKED / PING), centred at x. */
-export const HudBar: React.FC<{ x: number; y: number; items: { label: string; value: string; color?: string }[]; tone?: 'dark' | 'crimson'; s?: number }> = ({
+export const HudBar: React.FC<{ x: number; y: number; items: { label: string; value: string; color?: string }[]; tone?: 'dark' | 'crimson' | 'light'; s?: number }> = ({
   x,
   y,
   items,
@@ -175,16 +175,27 @@ export const HudBar: React.FC<{ x: number; y: number; items: { label: string; va
   let cursor = -w / 2 + 15;
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <rect x={-w / 2} y={-46} width={w} height={92} rx={46} fill={tone === 'crimson' ? '#9F1239' : 'rgba(15,23,42,0.88)'} />
+      {/* light = the app's current white HUD pill with a coloured bottom edge */}
+      {tone === 'light' && <rect x={-w / 2} y={-40} width={w} height={92} rx={46} fill="#58CC02" />}
+      <rect
+        x={-w / 2}
+        y={-46}
+        width={w}
+        height={92}
+        rx={46}
+        fill={tone === 'crimson' ? '#9F1239' : tone === 'light' ? '#fff' : 'rgba(15,23,42,0.88)'}
+        stroke={tone === 'light' ? '#E5E5E5' : undefined}
+        strokeWidth={tone === 'light' ? 3 : undefined}
+      />
       {items.map((it, i) => {
         const left = cursor;
         cursor += widths[i];
         return (
           <g key={i} transform={`translate(${left} 0)`}>
-            {i > 0 && <rect x={-1.5} y={-24} width={3} height={48} rx={1.5} fill="rgba(255,255,255,0.18)" />}
-            <text x={26} y={12} fontFamily={fontFamily} fontWeight={900} fontSize={24} letterSpacing="0.12em" fill="#94A3B8">
+            {i > 0 && <rect x={-1.5} y={-24} width={3} height={48} rx={1.5} fill={tone === 'light' ? '#E5E5E5' : 'rgba(255,255,255,0.18)'} />}
+            <text x={26} y={12} fontFamily={fontFamily} fontWeight={900} fontSize={24} letterSpacing="0.12em" fill={tone === 'light' ? '#AFAFAF' : '#94A3B8'}>
               {it.label}
-              <tspan dx={12} dy={4} fontSize={44} letterSpacing="0" fill={it.color ?? '#fff'}>
+              <tspan dx={12} dy={4} fontSize={44} letterSpacing="0" fill={it.color ?? (tone === 'light' ? '#4B4B4B' : '#fff')}>
                 {it.value}
               </tspan>
             </text>

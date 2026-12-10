@@ -10,7 +10,8 @@
     "capture": "cd .. && npx tsx video/capture/capture.ts",
     "typecheck": "tsc --noEmit",
     "render:promo": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4",
-    "audio": "cd .. && npx tsx video/audio/make-audio.ts"
+    "audio": "cd .. && npx tsx video/audio/make-audio.ts",
+    "audio:heist": "cd .. && npx tsx video/audio/make-heist-audio.ts"
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",

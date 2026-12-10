@@ -162,7 +162,10 @@ async function main() {
   await shot(runner, '11-runner-zone');
   // wait for the end (600 s × 0.12 = 72 s)
   await host.waitForSelector('.podium', { timeout: 240000 });
-  await sleep(2500);
+  await sleep(2200);
+  await shot(host, '12a-streak');
+  for (const p of pages) await p.getByRole('button', { name: /^continue$/i }).click().catch(() => {});
+  await sleep(1200);
   await shot(host, '12-results');
   await shot(hunter, '13-results-hunter');
   await sleep(1000);

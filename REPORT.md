@@ -30,6 +30,9 @@ A full match works from start to finish: create a room → others join by code o
 - Sound: every effect is generated with Web Audio (collect chime that rises with combos, bank ka-ching, sonar ping, heartbeat, tag hit, zone alarm, Frenzy, countdown). No audio files.
 - Haptics: Vibration API on Android; the hidden `switch` checkbox tick on iOS 18+.
 - Screen Wake Lock during matches.
+- **TV / projector view** (`/?tv=CODE`, linked from the lobby): a big QR code to join, then a live arena map, leaderboard and event banners, then the winner. It's read-only and gets the same safe view a Runner gets, so it never shows the Hunter's exact position.
+- Results extras: a share image (1080×1350 card with rank, points and workout stats, sent through the phone's share menu) and a streak celebration screen.
+- In-game extras: compass chips pointing to the nearest treasure (and to the nearest Vault while you're carrying loot), a Tag button that pulses when a Runner is in range, and light background music that speeds up in Frenzy.
 - Demo movement: arrow keys / WASD or tap-to-walk, for indoor demos.
 
 ## To do when you're up (in order)
@@ -44,9 +47,9 @@ A full match works from start to finish: create a room → others join by code o
 - **Your C: drive is full** (0–5 MB free). Everything here uses D: (npm cache, temp and logs under `D:\my_code\.cache`). Other apps on C: may misbehave until you free space. I only deleted npm log files that this session had created.
 - Git commits use the placeholder author "Treasure Rush <dev@localhost>" because git has no identity configured. You can amend them with your own name if you like.
 - The production JS bundle is 1.5 MB (430 KB gzipped), mostly MapLibre. It's fine on 4G. It could be code-split later.
-- Leagues and the shareable result image were left out. Share currently sends text.
+- Leagues were left out.
 - The `window.__trSend` hook exists only in dev builds (used for fast-forward testing).
 
 ## Screenshots
 
-`screenshots/01-onboarding.png` … `13-results-hunter.png`: onboarding, home, lobby, how-to-play, role reveals, Hunter head start, Runner and Hunter HUDs, ping view, tag sheet, zone shrink warning, results.
+`screenshots/01-onboarding.png` … `17-share-card.png`: onboarding, home, lobby, how-to-play, role reveals, Hunter head start, Runner and Hunter HUDs, ping view, tag sheet, zone shrink warning, streak screen, results, TV view (lobby, live, results), share card.

@@ -68,7 +68,10 @@ export function TV({ code }: { code: string }) {
 
   const now = sock?.serverNow() ?? Date.now();
   const players = (snap?.players ?? []).filter((p) => !p.bot || p.role === 'hunter');
-  const board = [...players].sort((a, b) => b.score - a.score);
+  // after the match the final results are the source of truth (same order as every phone)
+  const board = results
+    ? results.rows.map((r) => ({ id: r.id, name: r.name, color: r.color, role: r.role, score: r.score }))
+    : [...players].sort((a, b) => b.score - a.score);
   const live = snap?.phase === 'headstart' || snap?.phase === 'playing';
   const timeLeft = snap ? (snap.phase === 'headstart' ? snap.headstartEndsAt - now : snap.endsAt - now) : 0;
 

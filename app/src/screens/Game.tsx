@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import type { LatLng } from '@shared/geo';
+import { bearing, distance, type LatLng } from '@shared/geo';
 import type { ClientMsg, Snapshot } from '@shared/types';
 import { GameMap } from '../components/GameMap';
 import { Counter, fmtTime } from '../components/bits';
@@ -90,6 +90,19 @@ export function Game({
   const pt = snap.publicTreasure;
   const leaderboard = [...snap.players].sort((a, b) => b.score - a.score);
   const myRank = leaderboard.findIndex((p) => p.id === me?.id) + 1;
+
+  // compass hints for runners: nearest treasure, and nearest open vault when carrying loot
+  const hint = (() => {
+    if (!myPos || isHunter || snap.phase !== 'playing') return null;
+    const items = [...snap.treasures.map((t) => t.pos), ...(pt?.pos ? [pt.pos] : [])];
+    let best: LatLng | null = null;
+    for (const p of items) if (!best || distance(myPos, p) < distance(myPos, best)) best = p;
+    const vault = snap.vaults.filter((v) => v.open).sort((a, b) => distance(myPos, a.pos) - distance(myPos, b.pos))[0];
+    return {
+      treasure: best ? { d: Math.round(distance(myPos, best)), b: bearing(myPos, best) } : null,
+      vault: vault && (me?.carried ?? 0) > 0 ? { d: Math.round(distance(myPos, vault.pos)), b: bearing(myPos, vault.pos) } : null,
+    };
+  })();
 
   // during the head start the Hunter sees a dark screen
   const blind = headstart && isHunter;
@@ -184,6 +197,22 @@ export function Game({
             </div>
           </div>
         )}
+        {hint && (hint.treasure || hint.vault) && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            {hint.treasure && (
+              <div className="glass compass">
+                <span className="arrow" style={{ transform: `rotate(${hint.treasure.b}deg)` }}>↑</span>
+                <span>💰 {hint.treasure.d} m</span>
+              </div>
+            )}
+            {hint.vault && (
+              <div className="glass compass" style={{ color: '#34d399' }}>
+                <span className="arrow" style={{ transform: `rotate(${hint.vault.b}deg)` }}>↑</span>
+                <span>🏦 {hint.vault.d} m</span>
+              </div>
+            )}
+          </div>
+        )}
         <div className="dock glass" style={{ gap: 16 }}>
           {isHunter ? (
             <>
@@ -203,7 +232,7 @@ export function Game({
                 🤫
               </button>
               <button
-                className="btn crimson"
+                className={`btn crimson ${snap.nearbyRunners.some((r) => r.distance <= 25) ? 'pulse' : ''}`}
                 disabled={headstart || frozen}
                 onClick={() => {
                   sfx.tap();

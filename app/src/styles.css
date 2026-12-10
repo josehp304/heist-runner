@@ -145,6 +145,20 @@ h1, h2, h3 { margin: 0; font-weight: 900; letter-spacing: -0.02em; }
 .seg button { line-height: 1.15; height: auto; min-height: 44px; padding: 6px 4px; }
 .slot { width: 48px; height: 48px; border-radius: 14px; border: 2px dashed rgba(255,255,255,0.25); display: grid; place-items: center; color: rgba(255,255,255,0.4); font-weight: 900; font-size: 20px; }
 
+/* in-range Tag button */
+.btn.pulse { animation: tagpulse 0.9s infinite; }
+@keyframes tagpulse { 0%, 100% { box-shadow: 0 var(--edge) 0 var(--e), 0 0 0 0 rgba(244,63,94,0.7); } 50% { box-shadow: 0 var(--edge) 0 var(--e), 0 0 0 12px rgba(244,63,94,0); } }
+
+/* streak celebration */
+.flame-big { font-size: 140px; filter: drop-shadow(0 10px 30px rgba(249,115,22,0.6)); animation: flame 1.2s ease-in-out infinite alternate; }
+@keyframes flame { from { transform: scale(1) rotate(-3deg); } to { transform: scale(1.08) rotate(3deg); } }
+.week { display: flex; gap: 8px; justify-content: center; }
+.week .d { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; background: #f1e6d2; color: #a8a29e; }
+.week .d.on { background: linear-gradient(180deg, #fdba74, #f97316); color: #fff; box-shadow: 0 3px 0 #c2410c; }
+
+.compass { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 999px; font-weight: 900; font-size: 15px; }
+.compass .arrow { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,255,255,0.15); display: grid; place-items: center; font-size: 16px; transition: transform 400ms var(--spring); }
+
 /* ============ Game HUD ============ */
 .game { position: absolute; inset: 0; overflow: hidden; background: var(--ink); }
 .map { position: absolute !important; inset: 0; width: 100%; height: 100%; }
@@ -262,7 +276,7 @@ h1, h2, h3 { margin: 0; font-weight: 900; letter-spacing: -0.02em; }
 @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
 
 .maplibregl-ctrl-attrib { font-size: 9px !important; opacity: 0.6; }
-.maplibregl-ctrl-bottom-right { bottom: calc(110px + var(--safe-bottom)) !important; }
+.maplibregl-ctrl-bottom-right { bottom: calc(156px + var(--safe-bottom)) !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

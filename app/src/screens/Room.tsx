@@ -3,7 +3,7 @@ import type { LatLng } from '@shared/geo';
 import type { ClientMsg, GameEvent, Results as R, ServerMsg, Snapshot } from '@shared/types';
 import { GameSocket } from '../lib/net';
 import { LocationSource, getOnce, type Fix } from '../lib/location';
-import { haptic, sfx } from '../lib/fx';
+import { haptic, sfx, startMusic, stopMusic } from '../lib/fx';
 import { applyMatch, type MatchReward, type Profile } from '../lib/profile';
 import { Lobby } from './Lobby';
 import { Game, type Toast } from './Game';
@@ -198,6 +198,15 @@ export function Room({
         break;
     }
   }
+
+  // background music during the hunt, faster in Frenzy
+  const playing = snap?.phase === 'playing';
+  const frenzy = !!snap?.frenzy;
+  useEffect(() => {
+    if (!playing) return;
+    startMusic(frenzy ? 148 : 112);
+    return () => stopMusic();
+  }, [playing, frenzy]);
 
   // heartbeat loop while the Hunter is close
   const danger = !!snap?.me?.danger && snap.me.role === 'runner' && snap.phase === 'playing';

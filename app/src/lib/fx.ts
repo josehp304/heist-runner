@@ -113,6 +113,33 @@ export const sfx = {
   win: () => [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, 0.28, { type: 'triangle', vol: 0.2, delay: i * 0.12 })),
 };
 
+/* ---------------- music ---------------- */
+// A light synth loop during matches: bass on the beat, a pentatonic arpeggio on top.
+let musicTimer: ReturnType<typeof setInterval> | null = null;
+let musicStep = 0;
+let musicBpm = 112;
+const BASS = [110, 110, 130.8, 98];
+const ARP = [440, 523.3, 587.3, 659.3, 784, 659.3, 587.3, 523.3];
+
+export function startMusic(bpm = 112) {
+  musicBpm = bpm;
+  if (musicTimer) clearInterval(musicTimer);
+  const stepMs = 60000 / musicBpm / 2; // eighth notes
+  musicTimer = setInterval(() => {
+    if (!ctx || muted) return;
+    const bar = Math.floor(musicStep / 8) % BASS.length;
+    if (musicStep % 4 === 0) tone(BASS[bar], 0.22, { type: 'triangle', vol: 0.07 });
+    if (musicStep % 2 === 1) tone(ARP[(musicStep + bar * 2) % ARP.length], 0.12, { type: 'sine', vol: 0.025 });
+    if (musicStep % 8 === 4) noise(0.04, 0.03, 0, 6000);
+    musicStep++;
+  }, stepMs);
+}
+
+export function stopMusic() {
+  if (musicTimer) clearInterval(musicTimer);
+  musicTimer = null;
+}
+
 /* ---------------- haptics ---------------- */
 let iosSwitch: HTMLInputElement | null = null;
 let iosLabel: HTMLLabelElement | null = null;

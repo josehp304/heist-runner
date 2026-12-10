@@ -4,6 +4,8 @@ import type { Results as R } from '@shared/types';
 import { Avatar, Confetti, Counter, Pip } from '../components/bits';
 import { levelFromXp, type MatchReward } from '../lib/profile';
 import { sfx } from '../lib/fx';
+import { shareResultCard } from '../lib/shareCard';
+import { AnimatePresence } from 'motion/react';
 
 const spring = { type: 'spring' as const, stiffness: 300, damping: 22 };
 
@@ -42,11 +44,12 @@ export function Results({
   const gapToFirst = me && meIdx > 0 ? rows[0].score - me.score : 0;
   const levelUp = reward && levelFromXp(reward.after.xp).level > levelFromXp(reward.before.xp).level;
   const share = async () => {
-    if (!me) return;
-    const text = `I scored ${me.score} in Treasure Rush as ${me.role === 'hunter' ? 'the Hunter' : 'a Runner'} — ${me.distanceM} m covered, ${me.kcal} kcal burned. 🏃💎`;
-    if (navigator.share) await navigator.share({ title: 'Treasure Rush', text }).catch(() => {});
-    else await navigator.clipboard?.writeText(text);
+    if (me) await shareResultCard(me, meIdx + 1, rows.length, results.round);
   };
+  const [streakOpen, setStreakOpen] = useState(!!reward?.streakUp);
+  useEffect(() => {
+    if (reward?.streakUp) setStreakOpen(true);
+  }, [reward?.streakUp]);
 
   return (
     <div className="screen light">
@@ -165,6 +168,32 @@ export function Results({
         </div>
         {!isHost && <p className="sub" style={{ textAlign: 'center', margin: 0 }}>Waiting for the host to start a rematch…</p>}
       </div>
+      <AnimatePresence>
+        {streakOpen && reward && (
+          <motion.div className="screen light" style={{ position: 'fixed', zIndex: 70, alignItems: 'center', justifyContent: 'center', textAlign: 'center' }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: -40 }}>
+            <motion.div initial={{ scale: 0.3, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }} className="flame-big">
+              🔥
+            </motion.div>
+            <motion.h1 className="title-xl" style={{ color: '#f97316', fontSize: 72 }} initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3 }}>
+              <Counter value={reward.after.streak} duration={900} />
+            </motion.h1>
+            <h2 className="title-l" style={{ marginBottom: 8 }}>day streak!</h2>
+            <p className="sub" style={{ maxWidth: 300, margin: '0 auto 20px' }}>
+              {reward.after.streak === 1 ? 'Day one. Come back tomorrow to keep the fire going.' : `You have moved ${reward.after.streak} days in a row. Keep it alive tomorrow!`}
+            </p>
+            <div className="week" style={{ marginBottom: 28 }}>
+              {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
+                <motion.div key={i} className={`d ${i < Math.min(7, reward.after.streak) ? 'on' : ''}`} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.5 + i * 0.07, type: 'spring', stiffness: 500, damping: 20 }}>
+                  {d}
+                </motion.div>
+              ))}
+            </div>
+            <button className="btn" style={{ width: 'min(100%, 360px)' }} onClick={() => setStreakOpen(false)}>
+              Continue
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

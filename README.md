@@ -48,6 +48,7 @@ phone (React PWA) ──WebSocket──> Worker ──> GameRoom Durable Object 
 - `shared/src/engine.ts` contains every rule from the rule book. The same code runs on the server and in the tests.
 - `shared/src/config.ts` holds every number from the rule book (ping interval, red-circle size, tag range…) in one place, so tuning means changing one file.
 - The server never sends a Runner the Hunter's exact position. The Hunter's phone only gets a public treasure's location after 15 s (`Match.viewFor`).
+- Treasure, Vaults and each shrinking circle's centre are placed only on public walkable ways (footpaths, park paths, quiet streets). When the host's location arrives in the lobby, the server reads those ways from the same OpenFreeMap tiles the map draws (`server/src/paths.ts`). Private and no-access ways, driveways, tunnels and fast roads are excluded. If the lookup fails, spawns fall back to random points and the lobby says so.
 - Phones only report positions. Pickups, tags, banking and scoring are all decided on the server.
 
 ```

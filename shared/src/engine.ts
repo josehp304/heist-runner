@@ -100,6 +100,11 @@ export class Match {
   phase: Phase = 'lobby';
   settings: Settings = { size: 'medium', mode: 'quick', timeScale: 1 };
   hostId: string | null = null;
+  /** Public walkable points around the host (from OpenStreetMap). Not part of toJSON: the server stores them separately. */
+  paths: LatLng[] = [];
+  pathsCenter: LatLng | null = null;
+  pathsStatus: 'none' | 'loading' | 'ready' | 'failed' = 'none';
+  private pathPoolCache: { key: string; pts: LatLng[] } | null = null;
   round = 0;
   hunterRotation = 0;
 
@@ -313,7 +318,10 @@ export class Match {
     let prev: Zone = { ...this.baseZone };
     for (const st of RULES.zoneStages) {
       const radius = R * st.factor;
-      const center = randomPointInCircle(prev.center, Math.max(0, prev.radius - radius) * 0.9, this.rng);
+      const reach = Math.max(0, prev.radius - radius) * 0.9;
+      // centre each smaller circle on a public path so the final area always has reachable loot
+      const onPath = this.pickPath(prev.center, reach);
+      const center = onPath ?? randomPointInCircle(prev.center, reach, this.rng);
       const to = { center, radius };
       this.zoneStages.push({
         startAt: this.startsAt + this.s(st.startS),
@@ -390,9 +398,10 @@ export class Match {
     this.vaults = [];
     const zone = this.baseZone!;
     for (let i = 0; i < RULES.vaultCount; i++) {
-      let pos = randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
+      const rand = () => this.pickPath(zone.center, zone.radius * 0.75) ?? randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
+      let pos = rand();
       for (let tries = 0; tries < 60; tries++) {
-        const cand = randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
+        const cand = rand();
         // prefer vaults that survive later zones: bias first vault into the final circle
         const finalZone = this.zoneStages.at(-1)?.to;
         if (i === 0 && finalZone && distance(cand, finalZone.center) > finalZone.radius * 0.8) continue;
@@ -443,15 +452,19 @@ export class Match {
     const z = this.zoneAt(now)!;
     const nz = this.nextZone(now);
     const target = nz ?? z; // spawn where the zone is going, so loot doesn't vanish immediately
-    let best = randomPointInCircle(target.center, target.radius * 0.9, this.rng);
-    for (let tries = 0; tries < 25; tries++) {
-      const cand = edgeBias
+    const rand = () =>
+      (edgeBias ? this.pickPath(target.center, target.radius * 0.9, target.radius * 0.65) : null) ??
+      this.pickPath(target.center, target.radius * 0.9) ??
+      (edgeBias
         ? (() => {
             const th = this.rng() * Math.PI * 2;
             const r = target.radius * (0.65 + this.rng() * 0.25);
             return offset(target.center, r * Math.cos(th), r * Math.sin(th));
           })()
-        : randomPointInCircle(target.center, target.radius * 0.9, this.rng);
+        : randomPointInCircle(target.center, target.radius * 0.9, this.rng));
+    let best = rand();
+    for (let tries = 0; tries < 25; tries++) {
+      const cand = rand();
       const farFromPlayers = [...this.players.values()].every((p) => !p.pos || distance(p.pos, cand) >= RULES.treasureMinGapM);
       const farFromTreasure = this.treasures.every((t) => distance(t.pos, cand) >= 15);
       if (farFromPlayers && farFromTreasure) {
@@ -460,6 +473,40 @@ export class Match {
       }
     }
     return best;
+  }
+
+  /* ---------------- public paths ---------------- */
+
+  /** Store walkable points fetched around `center` (the host's position when fetched). */
+  setPaths(center: LatLng, pts: LatLng[]) {
+    this.paths = pts;
+    this.pathsCenter = center;
+    this.pathsStatus = pts.length ? 'ready' : 'failed';
+    this.pathPoolCache = null;
+  }
+
+  /** Path points usable this round: only if they were fetched near where the arena actually is. */
+  private arenaPaths(): LatLng[] {
+    if (!this.origin || !this.pathsCenter || !this.paths.length) return [];
+    if (distance(this.origin, this.pathsCenter) > 120) return []; // stale: host moved since the fetch
+    const R = this.baseZone?.radius ?? 0;
+    const key = `${this.round}:${this.origin.lat}:${this.origin.lng}:${R}:${this.paths.length}`;
+    if (this.pathPoolCache?.key !== key) {
+      this.pathPoolCache = { key, pts: this.paths.filter((p) => distance(p, this.origin!) <= R) };
+    }
+    // too few points means the map data is thin here; random spawns are the better fallback
+    return this.pathPoolCache.pts.length >= 12 ? this.pathPoolCache.pts : [];
+  }
+
+  /** A random public-path point between `minR` and `maxR` from `center`, or null if there is none. */
+  private pickPath(center: LatLng, maxR: number, minR = 0): LatLng | null {
+    const pool = this.arenaPaths();
+    if (!pool.length) return null;
+    const ok = pool.filter((p) => {
+      const d = distance(p, center);
+      return d <= maxR && d >= minR;
+    });
+    return ok.length ? ok[Math.floor(this.rng() * ok.length)] : null;
   }
 
   private pickKind(): TreasureKind {
@@ -951,6 +998,7 @@ export class Match {
       settings: this.settings,
       hostId: this.hostId,
       round: this.round,
+      pathsStatus: this.pathsStatus,
       headstartEndsAt: this.headstartEndsAt,
       startsAt: this.startsAt,
       endsAt: this.endsAt,

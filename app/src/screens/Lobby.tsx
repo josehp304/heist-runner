@@ -41,7 +41,9 @@ export function Lobby({
   const isHost = snap?.hostId === youId;
   const settings = snap?.settings;
   const practice = settings?.mode === 'practice';
-  const canStart = isHost && hasFix && (practice || players.length >= 2);
+  const paths = snap?.pathsStatus ?? 'none';
+  // wait for the path lookup (it takes a few seconds) so loot doesn't land on private ground
+  const canStart = isHost && hasFix && paths !== 'loading' && (practice || players.length >= 2);
   const [prevCount, setPrevCount] = useState(players.length);
   useEffect(() => {
     if (players.length > prevCount) sfx.join();
@@ -165,6 +167,14 @@ export function Lobby({
 
         {locError && !simulate && <div className="toast red">{locError}</div>}
 
+        {hasFix && paths !== 'none' && (
+          <div className="sub" style={{ fontSize: 13, textAlign: 'center', color: paths === 'failed' ? '#f59e0b' : undefined }}>
+            {paths === 'loading' && '🗺️ Finding public paths near the host…'}
+            {paths === 'ready' && '✅ Treasure and Vaults will spawn only on public roads and paths'}
+            {paths === 'failed' && "⚠️ Couldn't load the paths map — treasure may land off-path. Skip any you can't reach."}
+          </div>
+        )}
+
         <div className="sticky-foot">
           {isHost ? (
             <button
@@ -175,7 +185,13 @@ export function Lobby({
                 send({ t: 'start' });
               }}
             >
-              {!hasFix ? 'Finding your location…' : !practice && players.length < 2 ? 'Waiting for players…' : '▶ Start the hunt'}
+              {!hasFix
+                ? 'Finding your location…'
+                : paths === 'loading'
+                  ? 'Mapping public paths…'
+                  : !practice && players.length < 2
+                    ? 'Waiting for players…'
+                    : '▶ Start the hunt'}
             </button>
           ) : (
             <button

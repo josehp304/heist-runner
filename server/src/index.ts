@@ -1,5 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Match } from '../../shared/src/engine';
+import { distance, type LatLng } from '../../shared/src/geo';
+import { fetchPathPoints } from './paths';
 import type { ClientMsg, GameEvent, ServerMsg } from '../../shared/src/types';
 
 export interface Env {
@@ -72,6 +74,8 @@ export class GameRoom extends DurableObject<Env> {
   private tickCount = 0;
   private lastSave = 0;
   private resultsSentForRound = 0;
+  private pathsFetching = false;
+  private pathsTriedAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -81,6 +85,8 @@ export class GameRoom extends DurableObject<Env> {
       const saved = await ctx.storage.get<ReturnType<Match['toJSON']>>('match');
       if (saved) {
         this.match = Match.fromJSON(saved);
+        const paths = await ctx.storage.get<{ center: LatLng; pts: LatLng[] }>('paths');
+        if (paths) this.match.setPaths(paths.center, paths.pts);
         // sockets that survived hibernation are still connected
         for (const ws of ctx.getWebSockets()) {
           const a = ws.deserializeAttachment() as Attachment | null;
@@ -201,6 +207,7 @@ export class GameRoom extends DurableObject<Env> {
         att.lastPosAt = now;
         ws.serializeAttachment(att);
         this.match.onPosition(pid, { lat: Number(msg.lat), lng: Number(msg.lng) }, Number(msg.acc) || 99, now);
+        if (pid === this.match.hostId && !this.isLive()) this.maybeFetchPaths(now);
         this.flushEvents();
         if (!this.isLive()) this.broadcastSnapshots(now); // lobby: positions matter for the host's start point
         return;
@@ -325,6 +332,38 @@ export class GameRoom extends DurableObject<Env> {
       if (!pid) continue;
       this.send(ws, { t: 'snap', s: this.match.viewFor(pid, now) });
     }
+  }
+
+  /**
+   * Look up public walkable paths around the host while the room is in the lobby, so treasure
+   * and Vaults spawn only where people can legally and safely walk. Refetches if the host moves.
+   */
+  private maybeFetchPaths(now: number) {
+    const host = this.match.hostId ? this.match.players.get(this.match.hostId) : undefined;
+    const pos = host?.pos;
+    if (!pos || this.pathsFetching) return;
+    const c = this.match.pathsCenter;
+    const fresh = c && distance(c, pos) <= 100 && this.match.pathsStatus === 'ready';
+    if (fresh) return;
+    if (now - this.pathsTriedAt < 20_000) return; // don't hammer the map servers
+    this.pathsFetching = true;
+    this.pathsTriedAt = now;
+    this.match.pathsStatus = 'loading';
+    this.broadcastSnapshots(now);
+    const center = { ...pos };
+    fetchPathPoints(center)
+      .then(async (pts) => {
+        this.match.setPaths(center, pts);
+        await this.ctx.storage.put('paths', { center, pts });
+      })
+      .catch((e) => {
+        console.warn('path lookup failed', String(e));
+        this.match.pathsStatus = 'failed';
+      })
+      .finally(() => {
+        this.pathsFetching = false;
+        this.broadcastSnapshots(Date.now());
+      });
   }
 
   private async save(force = false) {

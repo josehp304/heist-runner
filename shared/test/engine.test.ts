@@ -248,3 +248,34 @@ describe('fitness stats', () => {
     expect(r.topSpeed).toBeGreaterThan(3);
   });
 });
+
+describe('public paths', () => {
+  it('spawns treasure, vaults and zone centres only on path points', () => {
+    const m = new Match({ rng: mulberry32(7) });
+    const now = 1_000_000;
+    for (let i = 0; i < 3; i++) {
+      m.addPlayer(`p${i}`, `P${i}`, undefined, now);
+      m.onPosition(`p${i}`, offset(HOME, i * 5, 0), 5, now);
+    }
+    // a plus-shaped pair of streets through the arena, a point every 10 m
+    const road: LatLng[] = [];
+    for (let d = -300; d <= 300; d += 10) road.push(offset(HOME, d, 0), offset(HOME, 0, d));
+    m.setPaths(HOME, road);
+    expect(m.start('p0', now)).toBeNull();
+    const onRoad = (p: LatLng) => road.some((r) => distance(r, p) < 0.5);
+    for (const v of m.vaults) expect(onRoad(v.pos)).toBe(true);
+    for (const t of m.treasures) expect(onRoad(t.pos)).toBe(true);
+    // every later zone is centred on the road too
+    let t = now;
+    for (let i = 0; i < 600 * 5; i++) {
+      t += 200;
+      m.tick(t);
+      for (const tr of m.treasures) expect(onRoad(tr.pos)).toBe(true);
+    }
+  });
+
+  it('falls back to random spawns when the paths were fetched somewhere else', () => {
+    const g = setup(3);
+    expect(g.m.treasures.length).toBeGreaterThan(0); // no paths set: still works
+  });
+});

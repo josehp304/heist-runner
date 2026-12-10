@@ -80,6 +80,8 @@ export interface Snapshot {
   settings: Settings;
   hostId: string | null;
   round: number;
+  /** whether treasure will spawn on public paths (from OpenStreetMap) */
+  pathsStatus: 'none' | 'loading' | 'ready' | 'failed';
   headstartEndsAt: number;
   startsAt: number;
   endsAt: number;

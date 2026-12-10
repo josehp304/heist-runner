@@ -23,6 +23,7 @@ shared/   Pure TypeScript game engine, rules config, types, geo helpers, Vitest 
 server/   Cloudflare Worker + GameRoom Durable Object (one per room). Wraps the engine and talks WebSocket.
 app/      React 19 + Vite 8 phone web app (PWA). MapLibre + OpenFreeMap map, Motion, Web Audio.
 scripts/  sim.ts (bot match over WebSockets), shots.ts (3 headless phones play a match, save screenshots).
+video/    Promo video (Remotion, standalone npm project) built from real UI captures. See video/CLAUDE.md.
 docs/     Rules, architecture, decisions, history.
 screenshots/  Output of scripts/shots.ts. Committed so people can see the UI.
 ```
@@ -36,7 +37,7 @@ by relative path (`../../shared/src/...`). `shared` has no build step.
 |---|---|
 | `npm install` | Install all workspaces |
 | `npm run dev` | Game server on :8787 (wrangler dev) + app on :5173 (vite) |
-| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 22 tests, all must pass |
+| `npm test` | Engine tests (Vitest, `shared/test/engine.test.ts`); 23 tests, all must pass |
 | `npm run sim -- http://127.0.0.1:8787 4 0.25` | Bot match: N bot runners + bot hunter, timeScale 0.25. Prints results, asserts fog of war |
 | `npm run shots` | Headless Edge plays a full match with 3 phones + TV view, writes `screenshots/*.png` (needs `npm run dev`) |
 | `cd app && npx tsc -p tsconfig.app.json --noEmit` | App type check (the server has no tsconfig; use `npx wrangler deploy --dry-run --outdir <tmp>` in `server/` to check it bundles) |

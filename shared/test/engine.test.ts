@@ -279,3 +279,25 @@ describe('public paths', () => {
     expect(g.m.treasures.length).toBeGreaterThan(0); // no paths set: still works
   });
 });
+
+describe('vaults survive the shrinking zone', () => {
+  it('keeps one Vault inside the final circle and one inside the second-to-last', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const m = new Match({ rng: mulberry32(seed) });
+      for (let i = 0; i < 3; i++) {
+        m.addPlayer(`p${i}`, `P${i}`, undefined, 1000);
+        m.onPosition(`p${i}`, offset(HOME, i * 5, 0), 5, 1000);
+      }
+      for (const size of ['small', 'medium', 'large'] as const) {
+        m.updateSettings('p0', { size });
+        m.phase = 'lobby';
+        expect(m.start('p0', 1000)).toBeNull();
+        const stages = (m as unknown as { zoneStages: { to: { center: LatLng; radius: number } }[] }).zoneStages.map((s) => s.to);
+        const fin = stages[stages.length - 1];
+        const mid = stages[stages.length - 2];
+        expect(distance(m.vaults[0].pos, fin.center)).toBeLessThanOrEqual(fin.radius);
+        expect(distance(m.vaults[1].pos, mid.center)).toBeLessThanOrEqual(mid.radius);
+      }
+    }
+  });
+});

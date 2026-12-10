@@ -1,0 +1,230 @@
+{
+  "onboarding-1": {
+    "file": "ui/onboarding-1.png",
+    "who": "new",
+    "at": 2,
+    "note": ""
+  },
+  "onboarding-2": {
+    "file": "ui/onboarding-2.png",
+    "who": "new",
+    "at": 4,
+    "note": ""
+  },
+  "onboarding-3": {
+    "file": "ui/onboarding-3.png",
+    "who": "new",
+    "at": 5,
+    "note": ""
+  },
+  "onboarding-name": {
+    "file": "ui/onboarding-name.png",
+    "who": "new",
+    "at": 11,
+    "note": ""
+  },
+  "home": {
+    "file": "ui/home.png",
+    "who": "ben",
+    "at": 14,
+    "note": ""
+  },
+  "lobby-host": {
+    "file": "ui/lobby-host.png",
+    "who": "asha",
+    "at": 31,
+    "note": ""
+  },
+  "lobby-guest": {
+    "file": "ui/lobby-guest.png",
+    "who": "ben",
+    "at": 33,
+    "note": ""
+  },
+  "tv-lobby": {
+    "file": "ui/tv-lobby.png",
+    "who": "tv",
+    "at": 34,
+    "note": ""
+  },
+  "how-to-play": {
+    "file": "ui/how-to-play.png",
+    "who": "ben",
+    "at": 41,
+    "note": ""
+  },
+  "reveal-hunter": {
+    "file": "ui/reveal-hunter.png",
+    "who": "asha",
+    "at": 51,
+    "note": ""
+  },
+  "reveal-runner": {
+    "file": "ui/reveal-runner.png",
+    "who": "ben",
+    "at": 55,
+    "note": ""
+  },
+  "hunter-headstart": {
+    "file": "ui/hunter-headstart.png",
+    "who": "asha",
+    "at": 59,
+    "note": ""
+  },
+  "countdown": {
+    "file": "ui/countdown.png",
+    "who": "ben",
+    "at": 65,
+    "note": ""
+  },
+  "runner-hud": {
+    "file": "ui/runner-hud.png",
+    "who": "ben",
+    "at": 75,
+    "note": ""
+  },
+  "hunter-hud": {
+    "file": "ui/hunter-hud.png",
+    "who": "asha",
+    "at": 75,
+    "note": ""
+  },
+  "runner-collect": {
+    "file": "ui/runner-collect.png",
+    "who": "ben",
+    "at": 85,
+    "note": "bag 25"
+  },
+  "runner-ping": {
+    "file": "ui/runner-ping.png",
+    "who": "ben",
+    "at": 99,
+    "note": ""
+  },
+  "tv-live": {
+    "file": "ui/tv-live.png",
+    "who": "tv",
+    "at": 99,
+    "note": ""
+  },
+  "hunter-ping": {
+    "file": "ui/hunter-ping.png",
+    "who": "asha",
+    "at": 99,
+    "note": ""
+  },
+  "hunter-public": {
+    "file": "ui/hunter-public.png",
+    "who": "asha",
+    "at": 132,
+    "note": ""
+  },
+  "tv-shrinking": {
+    "file": "ui/tv-shrinking.png",
+    "who": "tv",
+    "at": 191,
+    "note": ""
+  },
+  "hunter-tag-sheet": {
+    "file": "ui/hunter-tag-sheet.png",
+    "who": "asha",
+    "at": 0,
+    "note": "capture-tag.ts"
+  },
+  "runner-banked": {
+    "file": "ui/runner-banked.png",
+    "who": "ben",
+    "at": 201,
+    "note": "banked 135"
+  },
+  "runner-zone-warning": {
+    "file": "ui/runner-zone-warning.png",
+    "who": "ben",
+    "at": 216,
+    "note": ""
+  },
+  "runner-heartbeat": {
+    "file": "ui/runner-heartbeat.png",
+    "who": "ben",
+    "at": 223,
+    "note": ""
+  },
+  "runner-banked-2": {
+    "file": "ui/runner-banked-2.png",
+    "who": "ben",
+    "at": 302,
+    "note": "banked 185"
+  },
+  "hunter-tagged": {
+    "file": "ui/hunter-tagged.png",
+    "who": "asha",
+    "at": 320,
+    "note": "+30"
+  },
+  "runner-frenzy": {
+    "file": "ui/runner-frenzy.png",
+    "who": "ben",
+    "at": 357,
+    "note": ""
+  },
+  "tv-frenzy": {
+    "file": "ui/tv-frenzy.png",
+    "who": "tv",
+    "at": 363,
+    "note": ""
+  },
+  "hunter-frenzy": {
+    "file": "ui/hunter-frenzy.png",
+    "who": "asha",
+    "at": 363,
+    "note": ""
+  },
+  "streak": {
+    "file": "ui/streak.png",
+    "who": "ben",
+    "at": 378,
+    "note": ""
+  },
+  "results": {
+    "file": "ui/results.png",
+    "who": "ben",
+    "at": 383,
+    "note": ""
+  },
+  "results-hunter": {
+    "file": "ui/results-hunter.png",
+    "who": "asha",
+    "at": 384,
+    "note": ""
+  },
+  "results-workout": {
+    "file": "ui/results-workout.png",
+    "who": "ben",
+    "at": 386,
+    "note": ""
+  },
+  "tv-results": {
+    "file": "ui/tv-results.png",
+    "who": "tv",
+    "at": 386,
+    "note": ""
+  },
+  "share-card": {
+    "file": "ui/share-card.png",
+    "who": "ben",
+    "at": 389,
+    "note": "1080×1350"
+  },
+  "runner-tagged": {
+    "file": "ui/runner-tagged.png",
+    "who": "ben",
+    "at": 0,
+    "note": "capture-tag.ts"
+  },
+  "hunter-tag-done": {
+    "file": "ui/hunter-tag-done.png",
+    "who": "asha",
+    "at": 0,
+    "note": "capture-tag.ts"
+  }
+}

@@ -213,22 +213,19 @@ export function Game({
             )}
           </div>
         )}
-        <div className="dock glass" style={{ gap: 16 }}>
+        <div className="dock glass" style={{ gap: isHunter ? 10 : 16 }}>
           {isHunter ? (
             <>
+              {/* one stat block: the Tag button needs the room on a 390 px screen */}
               <div className="stat">
                 <span className="v num">{me?.hunterPoints ?? 0}</span>
-                <span className="l">Points</span>
-              </div>
-              <div className="stat">
-                <span className="v num">#{myRank}</span>
-                <span className="l">Rank</span>
+                <span className="l">Rank #{myRank}</span>
               </div>
               <div style={{ flex: 1 }} />
-              <button className="btn small violet" disabled={scanCd > 0 || headstart} onClick={() => send({ t: 'ability', ability: 'scan' })}>
+              <button className="btn small violet" style={{ padding: '0 12px' }} disabled={scanCd > 0 || headstart} onClick={() => send({ t: 'ability', ability: 'scan' })}>
                 📡 {scanCd > 0 ? fmtTime(scanCd) : 'Scan'}
               </button>
-              <button className="btn small ghost" disabled={me?.silentUsed || headstart} onClick={() => send({ t: 'ability', ability: 'silent' })} title="Freeze your red circle for 30 s">
+              <button className="btn small ghost" style={{ padding: '0 12px' }} disabled={me?.silentUsed || headstart} onClick={() => send({ t: 'ability', ability: 'silent' })} title="Freeze your red circle for 30 s">
                 🤫
               </button>
               <button

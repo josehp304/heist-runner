@@ -1,0 +1,87 @@
+{
+  "round": 1,
+  "rows": [
+    {
+      "id": "cap-chi",
+      "name": "Chi",
+      "color": "#8B5CF6",
+      "role": "runner",
+      "score": 340,
+      "total": 340,
+      "distanceM": 523,
+      "topSpeed": 6.9,
+      "sprints": 11,
+      "kcal": 34,
+      "tagsTaken": 0,
+      "tagsMade": 0,
+      "awards": [
+        "Champion",
+        "Ghost"
+      ]
+    },
+    {
+      "id": "cap-ben",
+      "name": "Ben",
+      "color": "#FFB800",
+      "role": "runner",
+      "score": 260,
+      "total": 260,
+      "distanceM": 658,
+      "topSpeed": 6.9,
+      "sprints": 8,
+      "kcal": 43,
+      "tagsTaken": 0,
+      "tagsMade": 0,
+      "awards": [
+        "Marathoner"
+      ]
+    },
+    {
+      "id": "cap-bot-esha",
+      "name": "Esha",
+      "color": "#EC4899",
+      "role": "runner",
+      "score": 185,
+      "total": 185,
+      "distanceM": 334,
+      "topSpeed": 5.4,
+      "sprints": 11,
+      "kcal": 22,
+      "tagsTaken": 1,
+      "tagsMade": 0,
+      "awards": []
+    },
+    {
+      "id": "cap-asha",
+      "name": "Asha",
+      "color": "#F43F5E",
+      "role": "hunter",
+      "score": 30,
+      "total": 30,
+      "distanceM": 380,
+      "topSpeed": 6.9,
+      "sprints": 9,
+      "kcal": 25,
+      "tagsTaken": 0,
+      "tagsMade": 1,
+      "awards": [
+        "Apex Hunter"
+      ]
+    },
+    {
+      "id": "cap-bot-dev",
+      "name": "Dev",
+      "color": "#3B82F6",
+      "role": "runner",
+      "score": 5,
+      "total": 5,
+      "distanceM": 284,
+      "topSpeed": 3.8,
+      "sprints": 5,
+      "kcal": 18,
+      "tagsTaken": 0,
+      "tagsMade": 0,
+      "awards": []
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "treasure-rush-video",
+  "private": true,
+  "type": "module",
+  "description": "Promo video for Treasure Rush, made with Remotion from real UI captures",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Promo out/treasure-rush-promo.mp4",
+    "still": "remotion still src/index.ts Promo out/still.png",
+    "capture": "cd .. && npx tsx video/capture/capture.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/google-fonts": "4.0.549",
+    "@remotion/transitions": "4.0.549",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "typescript": "~5.9.3"
+  }
+}

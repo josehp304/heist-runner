@@ -31,7 +31,7 @@ npm run deploy       # builds the app, deploys to https://treasure-rush.<you>.wo
 ## Tests and tools
 
 ```bash
-npm test                                        # 22 engine tests: zone, pings, fog of war, tags, scoring, path spawning
+npm test                                        # 23 engine tests: zone, pings, fog of war, tags, scoring, path spawning
 npm run sim -- http://127.0.0.1:8787 4 0.25     # 4 bot runners + bot hunter play a full match over WebSockets
 npm run shots                                   # 3 headless phones play a match and save screenshots/ (needs Edge)
 ```

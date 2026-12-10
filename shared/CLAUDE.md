@@ -13,7 +13,7 @@ no network.** No build step: the app imports it through the `@shared` alias, the
 | `src/geo.ts` | `distance` (haversine, m), `offset(p, dx, dy)` (metres east/north), `bearing`, `randomPointInCircle`, `moveToward`, `lerpPoint`, `mulberry32` (seeded RNG) |
 | `src/paths.ts` | Public-path rules: `isWalkableWay(props)` (OpenMapTiles transportation attributes), `pointsAlongLines` (sample every 12 m, ~8 m dedupe, cap 2500), `PATH_SEARCH_RADIUS_M` (480) |
 | `src/index.ts` | Re-exports everything |
-| `test/engine.test.ts` | 22 Vitest tests: geo; setup (player count, one Hunter, practice bot, series rotation, Vault spacing); zone stages; pings + public-treasure delay; runners never get the Hunter's exact position; Ghost; pickup + banking; GPS jump/accuracy rejection; tags (steal, shield, cooldown, range, leader bounty); camping reveal; outside-zone drain; full match results/awards; save/restore round-trip; fitness stats; public-path spawning and fallback |
+| `test/engine.test.ts` | 23 Vitest tests: geo; setup (player count, one Hunter, practice bot, series rotation, Vault spacing); zone stages; pings + public-treasure delay; runners never get the Hunter's exact position; Ghost; pickup + banking; GPS jump/accuracy rejection; tags (steal, shield, cooldown, range, leader bounty); camping reveal; outside-zone drain; full match results/awards; save/restore round-trip; fitness stats; public-path spawning and fallback; Vaults inside the final and second-to-last circles |
 
 ## Engine conventions (`engine.ts`)
 

@@ -245,6 +245,12 @@ export function Room({
   }, [results, profile.deviceId, onProfile]);
 
   const walkTo = useCallback((p: LatLng) => loc.current?.walkTo(p), []);
+  // dev/test hooks used by video/capture (stripped from production builds)
+  if (import.meta.env.DEV) {
+    const w = window as unknown as { __trState: () => unknown; __trWalkTo: (p: LatLng) => void };
+    w.__trState = () => ({ snap: snapRef.current, results, fix: loc.current?.current ?? null });
+    w.__trWalkTo = walkTo;
+  }
   const serverNow = useCallback(() => sock.current?.serverNow() ?? Date.now(), []);
 
   const leave = () => {

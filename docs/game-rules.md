@@ -66,8 +66,9 @@ If you change a rule, update this file in the same commit.
 ## Bag and Vaults
 
 - Collected treasure goes in your **bag** (`carried`). It is at risk until banked.
-- `vaultCount` 3 Vaults, at least `vaultMinGapM` 80 m apart, inside 75% of the starting radius; the first
-  is placed so it survives into the final zone. Vault radius `vaultRadiusM` 20 m.
+- `vaultCount` 3 Vaults. Vault 1 is always inside the final circle and Vault 2 inside the second-to-last
+  circle, so banking stays possible to the end; the rest are anywhere inside 75% of the starting radius. They are
+  kept `vaultMinGapM` 80 m apart when the circles allow it. Vault radius `vaultRadiusM` 20 m.
 - Stand in an open Vault for `bankHoldS` 3 s to bank your whole bag (`banked`, safe forever).
 - You may stay at most `vaultMaxStayS` 10 s; then you are locked out of Vaults for `vaultCooldownS` 30 s.
 - Inside an open Vault (within the 10 s) you cannot be tagged.

@@ -32,6 +32,13 @@ Read this before re-litigating a design choice. Add to it when you make a non-ob
   Fixed the same morning with public-path spawning (commit "Spawn treasure, vaults and zone centres only on
   public walkable paths") and redeployed. Verified on production: 11/11 items on paths.
 
+- **2026-12-10 ~10:40–11:15:** promo video (`video/`, Remotion) made from a real captured match. Capturing it
+  exposed two bugs, both fixed: (1) all three Vaults could end up outside the shrunken zone, so nobody could bank
+  late in the match (the "first Vault in the final circle" logic used rejection sampling and could silently fail).
+  Vault 1 is now always placed inside the final circle and Vault 2 inside the second-to-last, with a test over 40
+  seeds × 3 sizes. (2) The Hunter's bottom bar overflowed on a 390 px screen (Tag button cut off) after an
+  earlier label fix; Points and Rank are now one stat ("Rank #N" as the label).
+
 ## Known issues and limits
 
 - **Hunter balance is unproven.** In bot matches the Hunter finishes mid-table (5th of 7, about 450 points)

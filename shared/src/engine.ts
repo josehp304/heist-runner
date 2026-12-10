@@ -394,23 +394,35 @@ export class Match {
     } satisfies Partial<Player>);
   }
 
+  /**
+   * Vaults must stay usable as the zone shrinks, or nobody can bank late in the match. Vault 1 is
+   * placed inside the final circle, vault 2 inside the second-to-last circle, the rest anywhere in the
+   * arena. Candidates are drawn from inside each target circle (public paths first), keeping the
+   * minimum gap when possible and otherwise the candidate farthest from the other Vaults.
+   */
   private spawnVaults() {
     this.vaults = [];
     const zone = this.baseZone!;
+    const stages = this.zoneStages.map((st) => st.to);
     for (let i = 0; i < RULES.vaultCount; i++) {
-      const rand = () => this.pickPath(zone.center, zone.radius * 0.75) ?? randomPointInCircle(zone.center, zone.radius * 0.75, this.rng);
-      let pos = rand();
+      const target: Zone =
+        i === 0 && stages.length >= 1
+          ? { center: stages[stages.length - 1].center, radius: stages[stages.length - 1].radius * 0.8 }
+          : i === 1 && stages.length >= 2
+            ? { center: stages[stages.length - 2].center, radius: stages[stages.length - 2].radius * 0.8 }
+            : { center: zone.center, radius: zone.radius * 0.75 };
+      const rand = () => this.pickPath(target.center, target.radius) ?? randomPointInCircle(target.center, target.radius, this.rng);
+      const gapTo = (p: LatLng) => Math.min(Infinity, ...this.vaults.map((v) => distance(v.pos, p)));
+      let best = rand();
       for (let tries = 0; tries < 60; tries++) {
         const cand = rand();
-        // prefer vaults that survive later zones: bias first vault into the final circle
-        const finalZone = this.zoneStages.at(-1)?.to;
-        if (i === 0 && finalZone && distance(cand, finalZone.center) > finalZone.radius * 0.8) continue;
-        if (this.vaults.every((v) => distance(v.pos, cand) >= RULES.vaultMinGapM)) {
-          pos = cand;
+        if (gapTo(cand) >= RULES.vaultMinGapM) {
+          best = cand;
           break;
         }
+        if (gapTo(cand) > gapTo(best)) best = cand;
       }
-      this.vaults.push({ id: this.id('v'), pos });
+      this.vaults.push({ id: this.id('v'), pos: best });
     }
   }
 

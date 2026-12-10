@@ -48,7 +48,9 @@ It shows state from the server and sends intents. **It never decides game outcom
 - Player-facing text: short, plain, friendly. Keep the safety line (parks, never roads, light-touch tags).
 - iOS: audio needs a user gesture (`unlockAudio`); no Vibration API (`haptic()` handles the fallback); GPS
   needs HTTPS (test phones against the deployed URL).
-- `import.meta.env.DEV` exposes `window.__trSend(msg)` for tests. It is stripped from production builds.
+- Dev-only test hooks (stripped from production builds): `window.__trSend(msg)` sends any client message (`Room.tsx`),
+  `window.__trState()` returns `{ snap, results, fix }`, and `window.__trWalkTo(latLng)` walks the Demo-movement
+  player. Used by `scripts/shots.ts` and `video/capture/*`.
 - Demo movement is on by default in Practice and on devices without a touch screen.
 
 ## Commands

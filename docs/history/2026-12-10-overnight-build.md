@@ -1,3 +1,6 @@
+> Historical snapshot written at the end of the overnight build (10 Dec 2026, about 09:30 IST). Some items here were
+> superseded later the same day (deployment, public-path spawning). For the current state see `CLAUDE.md` and `docs/`.
+
 # Overnight build report — Treasure Rush
 
 Work ran 3:02–6:30 AM IST, 10 Dec 2026. Everything is committed in git (`git log --oneline`).

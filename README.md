@@ -4,6 +4,8 @@ A real-world GPS chase game for phones. Runners grab treasure around a park and 
 
 Built for a fitness hackathon: every match ends with distance, sprints, top speed and estimated calories, plus XP, a daily streak and daily quests that bring players back.
 
+**Play it:** https://treasure-rush.tr-server.workers.dev (open on two or more phones outdoors; one creates a room, the others join with the code or QR).
+
 ## Run it locally
 
 ```bash
@@ -29,7 +31,7 @@ npm run deploy       # builds the app, deploys to https://treasure-rush.<you>.wo
 ## Tests and tools
 
 ```bash
-npm test                                        # 20 engine tests: zone, pings, fog of war, tags, scoring
+npm test                                        # 22 engine tests: zone, pings, fog of war, tags, scoring, path spawning
 npm run sim -- http://127.0.0.1:8787 4 0.25     # 4 bot runners + bot hunter play a full match over WebSockets
 npm run shots                                   # 3 headless phones play a match and save screenshots/ (needs Edge)
 ```
@@ -59,3 +61,14 @@ scripts/  sim.ts (bot match), shots.ts (screenshot run)
 ```
 
 Stack: React 19, Vite 8, MapLibre GL with OpenFreeMap tiles (no API key), Motion, Cloudflare Workers + Durable Objects. Every sound is generated in code with Web Audio, so there are no audio files.
+
+## Documentation
+
+| File | For |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Start here (agents and developers): layout, commands, invariants, environment notes |
+| [`docs/game-rules.md`](docs/game-rules.md) | Every rule as implemented, with its config key |
+| [`docs/architecture.md`](docs/architecture.md) | Engine, server, app, wire protocol, fog of war, public-path spawning |
+| [`docs/decisions.md`](docs/decisions.md) | Why things are built this way, history, known issues, backlog |
+| `shared/` `server/` `app/` `scripts/` → `CLAUDE.md` | Folder guides |
+| [`docs/history/`](docs/history/) | Dated build reports |

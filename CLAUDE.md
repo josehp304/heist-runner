@@ -27,6 +27,7 @@ scripts/  sim.ts (bot match over WebSockets), shots.ts (3 headless phones play a
 video/    Promo video (Remotion, standalone npm project) built from real UI captures. See video/CLAUDE.md.
 docs/     Rules, architecture, decisions, history.
 screenshots/  Output of scripts/shots.ts. Committed so people can see the UI.
+media/    Teaser videos (compressed MP4s) + the README's GIF preview and poster. Re-export from video/out/ after a re-render.
 ```
 
 The app imports shared code through the `@shared` alias (`app/vite.config.ts`). The server imports it
